@@ -11,7 +11,14 @@
                 return new Promise((resolve, reject) => {
                     // Generate random 5-digit ID for numpad simplicity
                     let id = isHost ? Math.floor(10000 + Math.random() * 90000).toString() : null;
-                    Net.peer = new Peer(id);
+                    Net.peer = new Peer(id, {
+                        config: {
+                            'iceServers': [
+                                { url: 'stun:stun.l.google.com:19302' },
+                                { url: 'stun:stun1.l.google.com:19302' }
+                            ]
+                        }
+                    });
                     
                     Net.peer.on('open', function(assignedId) {
                         Net.myId = assignedId;
@@ -143,32 +150,38 @@
             syncState: function(state) {
                 // Client receives state and overwrites GameState
                 GameState.players = state.players.map(p => {
-                    // Client needs its own hand to be real Card objects for UI rendering
+                    // Reset all ids to empty first to avoid collision
+                    p.id = '';
+                    
                     if (p.netId === Net.myId) {
+                        // This is ME (the client)
                         p.hand = p.hand.map(c => new Card(c.rankIdx, c.suitIdx));
-                        // Find my position to set it as 'user' for UI layout
                         p.id = 'user';
+                        p.type = 'human'; // I am human on my screen
+                    } else if (p.type === 'human') {
+                        // This is the Host (human on their screen, but remote client on my screen)
+                        p.type = 'remote'; 
                     }
                     return p;
                 });
                 
                 // Re-arrange so 'user' is at index 0 for UI layout purposes (Bottom)
                 let myIdx = GameState.players.findIndex(p => p.id === 'user');
-                if (myIdx > 0) {
+                if (myIdx !== -1 && myIdx !== 0) {
                     let rotated = [];
                     for(let i=0; i<4; i++) {
                         rotated.push(GameState.players[(myIdx + i) % 4]);
                     }
                     GameState.players = rotated;
-                    // Update currentPlayerIndex to match new array
                     state.currentPlayerIndex = (state.currentPlayerIndex - myIdx + 4) % 4;
                 }
                 
-                // Assign UI IDs based on rotated array: 0=user, 1=bot3(right), 2=bot1(top), 3=bot2(left)
+                // Now fix the UI ids based on new position
+                if (GameState.players[0]) GameState.players[0].id = 'user';
                 if (GameState.players[1]) GameState.players[1].id = 'bot3';
                 if (GameState.players[2]) GameState.players[2].id = 'bot1';
                 if (GameState.players[3]) GameState.players[3].id = 'bot2';
-
+                
                 GameState.currentPlayerIndex = state.currentPlayerIndex;
                 GameState.lastPlayedCards = state.lastPlayedCards;
                 GameState.lastPlayerId = state.lastPlayerId;
@@ -234,6 +247,7 @@
                         document.getElementById('lobby-join').style.display = 'none';
                         document.getElementById('lobby-room').style.display = 'block';
                         document.getElementById('in-game-room-id').innerText = `Phòng: ${id}`;
+                        document.getElementById('display-room-id').innerText = id;
                     });
                 }).catch(err => {
                     document.getElementById('join-status').innerText = 'Lỗi kết nối!';
