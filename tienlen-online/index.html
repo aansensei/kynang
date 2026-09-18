@@ -25,6 +25,14 @@
             <button class="primary" onclick="Lobby.createRoom()" style="width:100%;">Tạo Phòng Mới</button>
             <button class="primary" onclick="Lobby.showJoin()" style="width:100%; margin-top: 15px; background: #f57c00; color: white;">Vào Phòng</button>
             <button id="btn-reconnect" onclick="Lobby.reconnect()" style="width:100%; margin-top: 15px; display:none; background: #607d8b; color: white; border:none;">Vào Lại Trận (Reconnect)</button>
+            <button onclick="Lobby.showConnectionSettings()" style="width:100%; margin-top: 15px;">Cài Đặt Kết Nối</button>
+            <div id="connection-settings" style="display:none; margin-top:15px; text-align:left;">
+                <label for="turn-api-key" style="font-size:13px;">TURN API Key</label>
+                <input id="turn-api-key" type="password" autocomplete="off" placeholder="Dán API key từ Metered">
+                <p style="font-size:12px; line-height:1.4; margin:5px 0 10px;">Mỗi thiết bị chơi game cần lưu cùng API key này một lần.</p>
+                <button onclick="Lobby.saveConnectionSettings()" style="width:100%;">Lưu Cài Đặt</button>
+                <div id="connection-settings-status" style="font-size:12px; margin-top:8px;"></div>
+            </div>
         </div>
 
         <div class="lobby-box" id="lobby-join" style="display:none;">
@@ -141,6 +149,7 @@
     
 
     <script src="js/constants.js"></script>
+    <script src="js/config.js"></script>
     <script src="js/logic.js"></script>
     <script src="js/ai.js"></script>
     <script src="js/ui.js"></script>

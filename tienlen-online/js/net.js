@@ -13,6 +13,22 @@
                 return `tlmn-aansensei-${roomId}`;
             },
 
+            getIceServers: async function() {
+                const fallback = [
+                    { urls: 'stun:stun.l.google.com:19302' },
+                    { urls: 'stun:stun1.l.google.com:19302' }
+                ];
+                const apiKey = TienLenConfig.turnApiKey;
+                if (!apiKey) return fallback;
+
+                const url = `https://${TienLenConfig.meteredDomain}/api/v1/turn/credentials?apiKey=${encodeURIComponent(apiKey)}`;
+                const response = await fetch(url);
+                if (!response.ok) throw { type: 'turn-config' };
+                const iceServers = await response.json();
+                if (!Array.isArray(iceServers) || iceServers.length === 0) throw { type: 'turn-config' };
+                return iceServers;
+            },
+
             destroyPeer: function() {
                 clearTimeout(Net.connectionTimeout);
                 Net.connectionTimeout = null;
@@ -33,20 +49,25 @@
                 if (type === 'network' || type === 'socket-error') return 'Không thể kết nối máy chủ phòng. Hãy kiểm tra mạng rồi thử lại.';
                 if (type === 'unavailable-id') return 'Mã hoặc danh tính kết nối đang được dùng. Hãy thử lại.';
                 if (type === 'webrtc' || type === 'connection-timeout') return 'Hai mạng không thể tạo kết nối trực tiếp. Hãy thử đổi một máy sang mạng khác hoặc dùng TURN relay.';
+                if (type === 'turn-config') return 'Không tải được TURN relay. Hãy kiểm tra lại cấu hình phòng.';
                 return 'Kết nối phòng thất bại. Hãy thử lại sau vài giây.';
             },
             
             initPeer: function(isHost, savedId = null) {
-                return new Promise((resolve, reject) => {
+                return new Promise(async (resolve, reject) => {
+                    let iceServers;
+                    try {
+                        iceServers = await Net.getIceServers();
+                    } catch (err) {
+                        reject(err);
+                        return;
+                    }
                     // Generate random 5-digit ID for numpad simplicity or use saved ID
                     let roomId = isHost ? Math.floor(10000 + Math.random() * 90000).toString() : null;
                     let id = isHost ? Net.getHostPeerId(roomId) : (savedId || null);
                     Net.peer = new Peer(id, {
                         config: {
-                            'iceServers': [
-                                { urls: 'stun:stun.l.google.com:19302' },
-                                { urls: 'stun:stun1.l.google.com:19302' }
-                            ]
+                            iceServers: iceServers
                         },
                         debug: 1
                     });
@@ -333,6 +354,23 @@
             showJoin: function() {
                 document.getElementById('lobby-menu').style.display = 'none';
                 document.getElementById('lobby-join').style.display = 'block';
+            },
+            showConnectionSettings: function() {
+                const settings = document.getElementById('connection-settings');
+                const visible = settings.style.display === 'block';
+                settings.style.display = visible ? 'none' : 'block';
+                if (!visible) document.getElementById('turn-api-key').value = TienLenConfig.turnApiKey;
+            },
+            saveConnectionSettings: function() {
+                const apiKey = document.getElementById('turn-api-key').value.trim();
+                const status = document.getElementById('connection-settings-status');
+                if (apiKey.length < 16) {
+                    status.innerText = 'API key chưa hợp lệ.';
+                    return;
+                }
+                TienLenConfig.turnApiKey = apiKey;
+                localStorage.setItem('tlmn_turn_api_key', apiKey);
+                status.innerText = 'Đã lưu trên thiết bị này.';
             },
             backToMenu: function() {
                 document.getElementById('lobby-join').style.display = 'none';
