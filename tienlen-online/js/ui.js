@@ -2,10 +2,14 @@
         const UI = {
             renderHands: function () {
                 GameState.players.forEach(p => {
-                    if (p.type === 'human') {
+                    // Update name dynamically
+                    const nameEl = document.getElementById(p.id === 'user' ? 'name-user' : `name-${p.id}`);
+                    if (nameEl) nameEl.innerText = p.name;
+                    
+                    if (p.id === 'user') {
                         const h = document.getElementById('hand-user');
                         h.innerHTML = '';
-                        const legalMoves = (GameState.currentPlayerIndex === 0 && !p.skipped)
+                        const legalMoves = (GameState.currentPlayerIndex === GameState.players.indexOf(p) && !p.skipped)
                             ? Logic.getLegalMoves(p.hand, GameState.lastPlayedCards)
                             : [];
 

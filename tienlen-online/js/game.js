@@ -35,7 +35,7 @@ const Game = {
         Net.roomPlayers.forEach((p, i) => {
             GameState.players.push({
                 netId: p.id,
-                id: p.isHost ? 'user' : 'bot' + i, 
+                id: '', 
                 type: p.isHost ? 'human' : 'client', 
                 name: p.name, 
                 hand: hands[i], 
@@ -43,29 +43,23 @@ const Game = {
             });
         });
 
-        // Fill with Bots
-        let botCount = 1;
-        while (GameState.players.length < 4) {
-            let i = GameState.players.length;
-            let rName = BOT_NAMES[Math.floor(Math.random() * BOT_NAMES.length)];
-            let rNum = Math.floor(Math.random() * 90 + 10);
-            GameState.players.push({ 
-                netId: 'bot_' + Math.random(),
-                id: 'bot' + i, 
-                type: 'bot', 
-                name: `${rName}.${rNum}`, 
-                hand: hands[i], 
-                skipped: false, 
-                style: PLAY_STYLES[Math.floor(Math.random() * PLAY_STYLES.length)], 
-                emotion: EMOTIONS.CALM 
-            });
-            botCount++;
+        // Add UI seating based on player count
+        let len = GameState.players.length;
+        if (len === 1) { // 1 player offline testing
+            GameState.players[0].id = 'user';
+        } else if (len === 2) {
+            GameState.players[0].id = 'user';
+            GameState.players[1].id = 'bot1'; // Top
+        } else if (len === 3) {
+            GameState.players[0].id = 'user';
+            GameState.players[1].id = 'bot3'; // Right
+            GameState.players[2].id = 'bot2'; // Left
+        } else {
+            GameState.players[0].id = 'user';
+            GameState.players[1].id = 'bot3'; // Right
+            GameState.players[2].id = 'bot1'; // Top
+            GameState.players[3].id = 'bot2'; // Left
         }
-
-        // Fix UI mapping for Host visually
-        if (GameState.players[1]) GameState.players[1].id = 'bot3'; // Right
-        if (GameState.players[2]) GameState.players[2].id = 'bot1'; // Top
-        if (GameState.players[3]) GameState.players[3].id = 'bot2'; // Left
 
         document.querySelectorAll('.player-area').forEach(el => {
             el.style.display = 'none';
