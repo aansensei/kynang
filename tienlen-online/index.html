@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="vi">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tiến Lên Miền Nam - V23 (Personality & Emotion)</title>
+    
+    <script src="https://unpkg.com/peerjs@1.5.1/dist/peerjs.min.js"></script>
+    
+    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/lobby.css">
+</head>
+
+<body>
+
+    <div id="lobby">
+        <div class="lobby-box" id="lobby-menu">
+            <h2>Tiến Lên Online</h2>
+            <input type="text" id="player-name" placeholder="Tên của bạn..." value="Người Chơi">
+            <div class="lobby-btns">
+                <button class="primary" onclick="Lobby.createRoom()">Tạo Phòng</button>
+                <button onclick="Lobby.showJoin()">Vào Phòng</button>
+            </div>
+        </div>
+
+        <div class="lobby-box" id="lobby-join" style="display:none;">
+            <h2>Vào Phòng</h2>
+            <input type="text" id="room-id-input" placeholder="Nhập ID Phòng..." readonly style="font-size:24px; font-weight:bold; letter-spacing:3px;">
+            <div class="numpad" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 15px 0;">
+                <button onclick="Lobby.typeNumpad('1')" style="padding:15px; font-size:20px;">1</button>
+                <button onclick="Lobby.typeNumpad('2')" style="padding:15px; font-size:20px;">2</button>
+                <button onclick="Lobby.typeNumpad('3')" style="padding:15px; font-size:20px;">3</button>
+                <button onclick="Lobby.typeNumpad('4')" style="padding:15px; font-size:20px;">4</button>
+                <button onclick="Lobby.typeNumpad('5')" style="padding:15px; font-size:20px;">5</button>
+                <button onclick="Lobby.typeNumpad('6')" style="padding:15px; font-size:20px;">6</button>
+                <button onclick="Lobby.typeNumpad('7')" style="padding:15px; font-size:20px;">7</button>
+                <button onclick="Lobby.typeNumpad('8')" style="padding:15px; font-size:20px;">8</button>
+                <button onclick="Lobby.typeNumpad('9')" style="padding:15px; font-size:20px;">9</button>
+                <button onclick="Lobby.typeNumpad('DEL')" style="padding:15px; font-size:16px; background:#ff9800; color:white; border:none;">Xóa</button>
+                <button onclick="Lobby.typeNumpad('0')" style="padding:15px; font-size:20px;">0</button>
+                <button onclick="Lobby.joinRoom()" class="primary" style="padding:15px; font-size:16px;">Vào</button>
+            </div>
+            <div class="lobby-btns">
+                <button onclick="Lobby.backToMenu()" style="width:100%;">Quay lại</button>
+            </div>
+            <div id="join-status" style="margin-top: 10px; font-size:14px; color: #ffeb3b;"></div>
+        </div>
+
+        <div class="lobby-box" id="lobby-room" style="display:none;">
+            <h2>Phòng Chờ</h2>
+            <div style="background:#fff; color:#000; padding:10px; border-radius:6px; font-weight:bold; font-size:20px; letter-spacing:2px;" id="display-room-id">
+                ...
+            </div>
+            <p style="font-size: 12px; margin-top:5px;">Gửi ID này cho bạn bè để vào chơi!</p>
+            <div class="player-list" id="room-players">
+                <!-- Players will be listed here -->
+            </div>
+            <button class="primary" id="btn-start-game" onclick="Lobby.startGame()" style="width:100%; margin-top:15px; display:none;">Bắt Đầu Game</button>
+            <div id="wait-msg" style="margin-top: 15px; font-size:14px;">Đang chờ chủ phòng bắt đầu...</div>
+        </div>
+    </div>
+
+    <div id="top-bar">
+        <div style="display:flex; align-items:center; gap:15px;">
+            <span id="in-game-room-id" style="font-weight:bold; color:#ffeb3b;">Phòng: Offline</span>
+            <button onclick="location.reload()" class="action-btn" style="width:auto;">Thoát</button>
+        </div>
+    </div>
+
+    <div id="game-board">
+        <div id="deck-center">
+            <div class="deck-card-visual" style="transform: rotate(-5deg);"></div>
+            <div class="deck-card-visual" style="transform: rotate(2deg);"></div>
+            <div class="deck-card-visual"></div>
+        </div>
+
+        <div id="table-area">
+            <div id="table-status">TIẾN LÊN MIỀN NAM</div>
+            <div id="played-cards" class="played-group"></div>
+        </div>
+
+        <!-- User -->
+        <div id="player-user" class="player-area">
+            <div id="hand-user"></div>
+            <div class="player-info" id="info-user"><span class="p-name">BẠN</span><span class="timer-badge"
+                    id="timer-user"></span></div>
+        </div>
+
+        <!-- Controls -->
+        <div id="control-panel">
+            <button onclick="Game.playCards()" class="action-btn btn-hit" id="btn-play">Đánh</button>
+            <button onclick="Game.getQuickHint()" class="action-btn btn-hint" id="btn-hint">QUICK</button>
+            <button onclick="Game.passTurn()" class="action-btn btn-pass" id="btn-pass">Bỏ lượt</button>
+            <button onclick="Game.smartSortUserHand()" class="action-btn btn-sort">Sắp xếp</button>
+        </div>
+
+        <!-- Bots -->
+        <div id="player-bot1" class="player-area" style="display:none;">
+            <div class="player-info" id="info-bot1">
+                <div class="emotion-icon" id="emo-bot1">😐</div>
+                <span class="timer-badge" id="timer-bot1"></span>
+                <span class="p-name" id="name-bot1">Bot 1</span>
+                <span class="bot-tag" id="tag-bot1"></span>
+                <span class="p-detail" id="count-bot1">13 lá</span>
+            </div>
+            <div class="hand bot-hand" id="hand-bot1"></div>
+        </div>
+        <div id="player-bot2" class="player-area" style="display:none;">
+            <div class="player-info" id="info-bot2">
+                <div class="emotion-icon" id="emo-bot2">😐</div>
+                <span class="timer-badge" id="timer-bot2"></span>
+                <span class="p-name" id="name-bot2">Bot 2</span>
+                <span class="bot-tag" id="tag-bot2"></span>
+                <span class="p-detail" id="count-bot2">13 lá</span>
+            </div>
+            <div class="hand bot-hand" id="hand-bot2"></div>
+        </div>
+        <div id="player-bot3" class="player-area" style="display:none;">
+            <div class="player-info" id="info-bot3">
+                <div class="emotion-icon" id="emo-bot3">😐</div>
+                <span class="timer-badge" id="timer-bot3"></span>
+                <span class="p-name" id="name-bot3">Bot 3</span>
+                <span class="bot-tag" id="tag-bot3"></span>
+                <span class="p-detail" id="count-bot3">13 lá</span>
+            </div>
+            <div class="hand bot-hand" id="hand-bot3"></div>
+        </div>
+    </div>
+
+    <div id="overlay">
+        <div style="font-size:50px; margin-bottom:20px;">🎲</div>
+        <div id="overlay-msg" style="font-size:20px; color:white; margin-bottom:20px;">Chọn người đi trước...</div>
+        <button onclick="UI.closeOverlay()" id="overlay-btn" class="primary" style="display:none;">Vào Game</button>
+    </div>
+
+    
+
+    <script src="js/constants.js"></script>
+    <script src="js/logic.js"></script>
+    <script src="js/ai.js"></script>
+    <script src="js/ui.js"></script>
+    <script src="js/net.js"></script>
+    <script src="js/game.js"></script>
+    
+</body>
+
+</html>

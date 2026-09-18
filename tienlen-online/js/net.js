@@ -1,0 +1,255 @@
+/* ================= NETWORK MODULE ================= */
+        const Net = {
+            peer: null,
+            conn: null, // If client
+            connections: [], // If host
+            isHost: false,
+            myId: null,
+            roomPlayers: [], // { id, name, isHost }
+            
+            initPeer: function(isHost, roomId = null) {
+                return new Promise((resolve, reject) => {
+                    // Generate random 5-digit ID for numpad simplicity
+                    let id = isHost ? Math.floor(10000 + Math.random() * 90000).toString() : null;
+                    Net.peer = new Peer(id);
+                    
+                    Net.peer.on('open', function(assignedId) {
+                        Net.myId = assignedId;
+                        Net.isHost = isHost;
+                        resolve(assignedId);
+                    });
+
+                    Net.peer.on('error', function(err) {
+                        reject(err);
+                    });
+
+                    if (isHost) {
+                        Net.peer.on('connection', function(conn) {
+                            conn.on('data', function(data) {
+                                Net.handleHostData(conn, data);
+                            });
+                            conn.on('close', function() {
+                                Net.connections = Net.connections.filter(c => c.peer !== conn.peer);
+                                Net.roomPlayers = Net.roomPlayers.filter(p => p.id !== conn.peer);
+                                Lobby.updateRoomUI();
+                            });
+                        });
+                    }
+                });
+            },
+
+            joinRoom: function(roomId, name) {
+                return new Promise((resolve, reject) => {
+                    Net.conn = Net.peer.connect(roomId);
+                    Net.conn.on('open', function() {
+                        Net.conn.send({ type: 'JOIN', name: name, id: Net.myId });
+                        resolve();
+                    });
+                    Net.conn.on('data', function(data) {
+                        Net.handleClientData(data);
+                    });
+                    Net.conn.on('error', function(err) {
+                        reject(err);
+                    });
+                });
+            },
+
+            handleHostData: function(conn, data) {
+                if (data.type === 'JOIN') {
+                    if (Net.roomPlayers.length >= 4) {
+                        conn.send({ type: 'ERROR', msg: 'Phòng đã đầy!' });
+                        return;
+                    }
+                    Net.connections.push(conn);
+                    Net.roomPlayers.push({ id: data.id, name: data.name, isHost: false });
+                    Lobby.updateRoomUI();
+                    Net.broadcast({ type: 'ROOM_UPDATE', players: Net.roomPlayers });
+                }
+                else if (data.type === 'PLAY_CARD') {
+                    // Client wants to play cards
+                    let player = GameState.players.find(p => p.netId === data.id);
+                    if (player && GameState.currentPlayerIndex === GameState.players.indexOf(player)) {
+                        let cards = data.indices.map(i => player.hand[i]);
+                        if (Logic.checkMove(cards, GameState.isFirstGameEver, GameState.lastPlayedCards.length === 0 && GameState.playedCardsHistory.size === 0)) {
+                            Game.executeMove(player, cards, data.indices);
+                        } else {
+                            conn.send({ type: 'MOVE_REJECTED' });
+                        }
+                    }
+                }
+                else if (data.type === 'PASS_TURN') {
+                    let player = GameState.players.find(p => p.netId === data.id);
+                    if (player && GameState.currentPlayerIndex === GameState.players.indexOf(player)) {
+                        Game.executePass(player);
+                    }
+                }
+            },
+
+            handleClientData: function(data) {
+                if (data.type === 'ROOM_UPDATE') {
+                    Net.roomPlayers = data.players;
+                    Lobby.updateRoomUI();
+                }
+                else if (data.type === 'ERROR') {
+                    alert(data.msg);
+                    location.reload();
+                }
+                else if (data.type === 'STATE_UPDATE') {
+                    document.getElementById('lobby').style.display = 'none';
+                    Net.syncState(data.state);
+                }
+                else if (data.type === 'MOVE_REJECTED') {
+                    alert("Bài không hợp lệ!");
+                    document.querySelectorAll('#hand-user .card.selected').forEach(e => e.classList.remove('selected'));
+                }
+            },
+
+            broadcast: function(data) {
+                Net.connections.forEach(conn => conn.send(data));
+            },
+
+            broadcastState: function() {
+                if (!Net.isHost) return;
+                // Host sends tailored state to each client to hide other hands
+                Net.connections.forEach(conn => {
+                    let clientId = conn.peer;
+                    let state = Net.buildStateForClient(clientId);
+                    conn.send({ type: 'STATE_UPDATE', state: state });
+                });
+                // Host also updates its own UI
+                UI.renderHands();
+            },
+
+            buildStateForClient: function(clientId) {
+                // Remove sensitive info (other players' hands)
+                let safePlayers = GameState.players.map(p => {
+                    if (p.netId === clientId) {
+                        return { ...p }; // Full hand
+                    } else {
+                        return { ...p, hand: Array(p.hand.length).fill({value: -1}) }; // Hide hand
+                    }
+                });
+                return {
+                    players: safePlayers,
+                    currentPlayerIndex: GameState.currentPlayerIndex,
+                    lastPlayedCards: GameState.lastPlayedCards,
+                    lastPlayerId: GameState.lastPlayerId,
+                    isGameActive: GameState.isGameActive,
+                    lastWinnerIndex: GameState.lastWinnerIndex,
+                    isFirstGameEver: GameState.isFirstGameEver
+                };
+            },
+
+            syncState: function(state) {
+                // Client receives state and overwrites GameState
+                GameState.players = state.players.map(p => {
+                    // Client needs its own hand to be real Card objects for UI rendering
+                    if (p.netId === Net.myId) {
+                        p.hand = p.hand.map(c => new Card(c.rankIdx, c.suitIdx));
+                        // Find my position to set it as 'user' for UI layout
+                        p.id = 'user';
+                    }
+                    return p;
+                });
+                
+                // Re-arrange so 'user' is at index 0 for UI layout purposes (Bottom)
+                let myIdx = GameState.players.findIndex(p => p.id === 'user');
+                if (myIdx > 0) {
+                    let rotated = [];
+                    for(let i=0; i<4; i++) {
+                        rotated.push(GameState.players[(myIdx + i) % 4]);
+                    }
+                    GameState.players = rotated;
+                    // Update currentPlayerIndex to match new array
+                    state.currentPlayerIndex = (state.currentPlayerIndex - myIdx + 4) % 4;
+                }
+                
+                // Assign UI IDs based on rotated array: 0=user, 1=bot3(right), 2=bot1(top), 3=bot2(left)
+                if (GameState.players[1]) GameState.players[1].id = 'bot3';
+                if (GameState.players[2]) GameState.players[2].id = 'bot1';
+                if (GameState.players[3]) GameState.players[3].id = 'bot2';
+
+                GameState.currentPlayerIndex = state.currentPlayerIndex;
+                GameState.lastPlayedCards = state.lastPlayedCards;
+                GameState.lastPlayerId = state.lastPlayerId;
+                GameState.isGameActive = state.isGameActive;
+
+                // Sync UI
+                document.getElementById('player-user').style.display = 'flex';
+                GameState.players.forEach(p => {
+                    if (p.id !== 'user') document.getElementById(`player-${p.id}`).style.display = 'flex';
+                });
+
+                // Update table
+                const t = document.getElementById('played-cards');
+                t.innerHTML = '';
+                GameState.lastPlayedCards.forEach(c => {
+                    let d = document.createElement('div');
+                    d.className = `card ${c.isRed ? 'red' : 'black'}`;
+                    d.innerHTML = `<div class="rank">${c.rank}</div><div class="suit">${c.suit}</div>`;
+                    t.appendChild(d);
+                });
+
+                UI.renderHands();
+                Game.updateTurnUI();
+            }
+        };
+
+        const Lobby = {
+            typeNumpad: function(val) {
+                const inp = document.getElementById('room-id-input');
+                if (val === 'DEL') {
+                    inp.value = inp.value.slice(0, -1);
+                } else {
+                    if (inp.value.length < 5) inp.value += val;
+                }
+            },
+            createRoom: function() {
+                const name = document.getElementById('player-name').value || 'Host';
+                Net.initPeer(true).then(id => {
+                    document.getElementById('lobby-menu').style.display = 'none';
+                    document.getElementById('lobby-room').style.display = 'block';
+                    document.getElementById('display-room-id').innerText = id;
+                    document.getElementById('in-game-room-id').innerText = `Phòng: ${id}`;
+                    document.getElementById('btn-start-game').style.display = 'block';
+                    document.getElementById('wait-msg').style.display = 'none';
+                    Net.roomPlayers.push({ id: id, name: name, isHost: true });
+                    Lobby.updateRoomUI();
+                });
+            },
+            showJoin: function() {
+                document.getElementById('lobby-menu').style.display = 'none';
+                document.getElementById('lobby-join').style.display = 'block';
+            },
+            backToMenu: function() {
+                document.getElementById('lobby-join').style.display = 'none';
+                document.getElementById('lobby-menu').style.display = 'block';
+            },
+            joinRoom: function() {
+                const id = document.getElementById('room-id-input').value.toUpperCase();
+                const name = document.getElementById('player-name').value || 'Player';
+                document.getElementById('join-status').innerText = 'Đang kết nối...';
+                Net.initPeer(false).then(() => {
+                    Net.joinRoom(id, name).then(() => {
+                        document.getElementById('lobby-join').style.display = 'none';
+                        document.getElementById('lobby-room').style.display = 'block';
+                        document.getElementById('in-game-room-id').innerText = `Phòng: ${id}`;
+                    });
+                }).catch(err => {
+                    document.getElementById('join-status').innerText = 'Lỗi kết nối!';
+                });
+            },
+            updateRoomUI: function() {
+                const list = document.getElementById('room-players');
+                list.innerHTML = '';
+                Net.roomPlayers.forEach((p, i) => {
+                    list.innerHTML += `<div class="player-item">${i+1}. ${p.name} ${p.isHost ? '(Host)' : ''}</div>`;
+                });
+            },
+            startGame: function() {
+                document.getElementById('lobby').style.display = 'none';
+                Game.initGame();
+            }
+        };
+
+        

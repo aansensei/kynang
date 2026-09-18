@@ -1,0 +1,129 @@
+/* ================= UI MODULE ================= */
+        const UI = {
+            renderHands: function () {
+                GameState.players.forEach(p => {
+                    if (p.type === 'human') {
+                        const h = document.getElementById('hand-user');
+                        h.innerHTML = '';
+                        const legalMoves = (GameState.currentPlayerIndex === 0 && !p.skipped)
+                            ? Logic.getLegalMoves(p.hand, GameState.lastPlayedCards)
+                            : [];
+
+                        let validCardValues = new Set();
+                        legalMoves.forEach(m => m && m.forEach(c => validCardValues.add(c.value)));
+
+                        p.hand.forEach((c, idx) => {
+                            let div = document.createElement('div');
+                            div.className = `card ${c.isRed ? 'red' : 'black'}`;
+                            if (validCardValues.has(c.value)) div.classList.add('valid-move');
+                            div.innerHTML = `<div class="rank">${c.rank}</div><div class="suit">${c.suit}</div><div class="rank-bottom">${c.rank}</div>`;
+                            div.onclick = () => { if (GameState.isGameActive) div.classList.toggle('selected'); };
+                            div.ondblclick = () => { if (GameState.isGameActive) UI.selectGroup(c.rankIdx); };
+                            div.dataset.idx = idx;
+                            h.appendChild(div);
+                        });
+                    } else {
+                        document.getElementById(`count-${p.id}`).innerText = `${p.hand.length} lá`;
+                        const h = document.getElementById(`hand-${p.id}`);
+                        h.innerHTML = '';
+                        if (!GameState.isGameActive && p.hand.length > 0) {
+                            p.hand.forEach(c => {
+                                let div = document.createElement('div');
+                                div.className = `card ${c.isRed ? 'red' : 'black'}`;
+                                div.style.width = '40px'; div.style.height = '56px';
+                                div.innerHTML = `<div class="rank" style="font-size:14px">${c.rank}</div><div class="suit" style="font-size:18px">${c.suit}</div>`;
+                                h.appendChild(div);
+                            });
+                        } else {
+                            for (let i = 0; i < Math.min(p.hand.length, 13); i++) {
+                                let div = document.createElement('div');
+                                div.className = 'card card-back';
+                                div.style.width = '30px'; div.style.height = '45px';
+                                h.appendChild(div);
+                            }
+                        }
+
+                        // Render Emotion Icon
+                        if (p.type === 'bot' && p.emotion) {
+                            const ico = document.getElementById(`emo-${p.id}`);
+                            ico.innerText = EMOTION_ICONS[p.emotion] || "😐";
+                            ico.style.display = 'block';
+                        }
+                    }
+                });
+            },
+
+            selectGroup: function (rankIdx) {
+                const cards = document.querySelectorAll('#hand-user .card');
+                const user = GameState.players[0];
+                let allSelected = true;
+                let indices = [];
+                cards.forEach((el, i) => {
+                    if (user.hand[i].rankIdx === rankIdx) {
+                        indices.push(i);
+                        if (!el.classList.contains('selected')) allSelected = false;
+                    }
+                });
+                indices.forEach(i => {
+                    if (allSelected) cards[i].classList.remove('selected');
+                    else cards[i].classList.add('selected');
+                });
+            },
+
+            showStartOverlay: function () {
+                const ov = document.getElementById('overlay');
+                const msg = document.getElementById('overlay-msg');
+                const btn = document.getElementById('overlay-btn');
+                ov.style.display = 'flex';
+                btn.style.display = 'none';
+
+                let startIdx = 0;
+                let reason = "";
+
+                if (GameState.isFirstGameEver) {
+                    GameState.players.forEach((p, i) => { if (p.hand.some(c => c.value === 0)) startIdx = i; });
+                    reason = "Bắt đầu: Ai có 3 Bích đi trước";
+                } else {
+                    if (GameState.lastWinnerIndex !== -1 && GameState.lastWinnerIndex < GameState.players.length) {
+                        startIdx = GameState.lastWinnerIndex;
+                        reason = "Người thắng ván trước đi đầu!";
+                    } else {
+                        startIdx = 0;
+                    }
+                }
+
+                setTimeout(() => {
+                    msg.innerHTML = `<b style="color:#ffeb3b; font-size:28px;">${GameState.players[startIdx].name}</b><br><span style="font-size:18px">${reason}</span>`;
+                    GameState.currentPlayerIndex = startIdx;
+                    btn.style.display = 'block';
+                }, 800);
+            },
+
+            closeOverlay: function () {
+                document.getElementById('overlay').style.display = 'none';
+                Game.startTurn();
+            },
+
+            showBubble: function (pid, txt, color = "#fff") {
+                if (!pid) return;
+                const p = document.getElementById(`info-${pid}`);
+                let b = document.createElement('div');
+                b.className = 'bubble';
+                b.innerText = txt;
+                b.style.color = color === '#fff' ? '#333' : color;
+                b.style.borderColor = color;
+                b.style.border = "2px solid " + color;
+                p.appendChild(b);
+                setTimeout(() => b.remove(), 1500);
+            },
+
+            showSpecialEffect: function (text) {
+                const el = document.createElement('div');
+                el.className = 'special-effect-text';
+                el.innerText = text;
+                document.body.appendChild(el);
+                setTimeout(() => el.remove(), 1500);
+            }
+        };
+
+        

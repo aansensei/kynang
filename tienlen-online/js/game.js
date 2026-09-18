@@ -1,0 +1,417 @@
+/* ================= GAME CONTROLLER ================= */
+const Game = {
+    startNextGame: function () {
+        GameState.isFirstGameEver = false;
+        Game.initGame();
+    },
+
+    resetAll: function () {
+        GameState.isFirstGameEver = true;
+        GameState.lastWinnerIndex = -1;
+        Game.initGame();
+    },
+
+    initGame: function () {
+        if (!Net.isHost && Net.conn) return; // Only host starts the game
+
+        document.getElementById('hand-user').innerHTML = '';
+        ['bot1', 'bot2', 'bot3'].forEach(id => document.getElementById(`hand-${id}`).innerHTML = '');
+        document.getElementById('played-cards').innerHTML = '';
+        document.getElementById('control-panel').style.display = 'none';
+
+        let deck = [];
+        for (let r = 0; r < 13; r++) for (let s = 0; s < 4; s++) deck.push(new Card(r, s));
+        for (let i = deck.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [deck[i], deck[j]] = [deck[j], deck[i]];
+        }
+
+        let hands = [[], [], [], []];
+        deck.forEach((c, i) => hands[i % 4].push(c));
+        hands.forEach(h => h.sort((a, b) => a.value - b.value));
+
+        GameState.players = [];
+        // Map Host + Clients
+        Net.roomPlayers.forEach((p, i) => {
+            GameState.players.push({
+                netId: p.id,
+                id: p.isHost ? 'user' : 'bot' + i, 
+                type: p.isHost ? 'human' : 'client', 
+                name: p.name, 
+                hand: hands[i], 
+                skipped: false 
+            });
+        });
+
+        // Fill with Bots
+        let botCount = 1;
+        while (GameState.players.length < 4) {
+            let i = GameState.players.length;
+            let rName = BOT_NAMES[Math.floor(Math.random() * BOT_NAMES.length)];
+            let rNum = Math.floor(Math.random() * 90 + 10);
+            GameState.players.push({ 
+                netId: 'bot_' + Math.random(),
+                id: 'bot' + i, 
+                type: 'bot', 
+                name: `${rName}.${rNum}`, 
+                hand: hands[i], 
+                skipped: false, 
+                style: PLAY_STYLES[Math.floor(Math.random() * PLAY_STYLES.length)], 
+                emotion: EMOTIONS.CALM 
+            });
+            botCount++;
+        }
+
+        // Fix UI mapping for Host visually
+        if (GameState.players[1]) GameState.players[1].id = 'bot3'; // Right
+        if (GameState.players[2]) GameState.players[2].id = 'bot1'; // Top
+        if (GameState.players[3]) GameState.players[3].id = 'bot2'; // Left
+
+        document.querySelectorAll('.player-area').forEach(el => {
+            el.style.display = 'none';
+            el.classList.remove('skipped', 'active-turn');
+        });
+        document.getElementById('player-user').style.display = 'flex';
+        GameState.players.forEach(p => {
+            if (p.id !== 'user') document.getElementById(`player-${p.id}`).style.display = 'flex';
+        });
+
+        GameState.lastPlayedCards = [];
+        GameState.lastPlayerId = null;
+        GameState.isGameActive = false;
+        GameState.playedCardsHistory = new Set();
+        GameState.currentHintIndex = 0;
+        GameState.passHistory = {};
+
+        // Send state to clients before dealing
+        Net.broadcastState();
+
+        Game.playDealingAnimation(() => {
+            GameState.isGameActive = true;
+            UI.renderHands();
+            if (Game.checkInstantWin()) return;
+            UI.showStartOverlay();
+            Net.broadcastState();
+        });
+    },
+
+    playDealingAnimation: function (cb) {
+        const deckCenter = document.getElementById('deck-center');
+        deckCenter.style.display = 'block';
+        deckCenter.classList.add('shuffling');
+        setTimeout(() => {
+            deckCenter.classList.remove('shuffling');
+            let delay = 0;
+            GameState.players.forEach((p, pIndex) => {
+                for (let i = 0; i < 3; i++) {
+                    setTimeout(() => { Game.createFlyCard(p.id); }, delay);
+                    delay += 80;
+                }
+            });
+            setTimeout(() => {
+                deckCenter.style.display = 'none';
+                document.querySelectorAll('.flying-card').forEach(e => e.remove());
+                cb();
+            }, delay + 500);
+        }, 1000);
+    },
+
+    createFlyCard: function (targetId) {
+        const card = document.createElement('div');
+        card.className = 'flying-card';
+        document.body.appendChild(card);
+        const targetEl = document.getElementById(`player-${targetId}`);
+        const rect = targetEl.getBoundingClientRect();
+        const destX = rect.left + rect.width / 2 + (Math.random() * 40 - 20);
+        const destY = rect.top + rect.height / 2 + (Math.random() * 40 - 20);
+        setTimeout(() => {
+            card.style.top = destY + 'px';
+            card.style.left = destX + 'px';
+            card.style.transform = 'translate(-50%, -50%) rotate(' + (Math.random() * 360) + 'deg)';
+            card.style.opacity = '0';
+        }, 10);
+        setTimeout(() => { card.remove(); }, 500);
+    },
+
+    checkInstantWin: function () {
+        for (let p of GameState.players) {
+            let counts = {};
+            p.hand.forEach(c => { counts[c.rankIdx] = (counts[c.rankIdx] || 0) + 1; });
+            if (counts[12] === 4) { Game.endGame(p, "Tới Trắng (Tứ Quý Heo)!"); return true; }
+            let pairs = 0;
+            for (let k in counts) if (counts[k] >= 2) pairs++;
+            if (pairs >= 6) { Game.endGame(p, "Tới Trắng (6 Đôi)!"); return true; }
+            let reds = p.hand.filter(c => c.isRed).length;
+            if (reds === 12 || reds === 1 || reds === 13 || reds === 0) { Game.endGame(p, "Tới Trắng (12 Lá Đồng Màu)!"); return true; }
+            let uniqueRanks = [...new Set(p.hand.map(c => c.rankIdx))].sort((a, b) => a - b);
+            let consecutivePairs = 0;
+            for (let i = 0; i < uniqueRanks.length - 1; i++) {
+                if (uniqueRanks[i + 1] === uniqueRanks[i] + 1 && counts[uniqueRanks[i]] >= 2 && counts[uniqueRanks[i + 1]] >= 2) consecutivePairs++;
+                else consecutivePairs = 0;
+                if (consecutivePairs >= 4) { Game.endGame(p, "Tới Trắng (5 Đôi Thông)!"); return true; }
+            }
+        }
+        return false;
+    },
+
+    smartSortUserHand: function () {
+        const p = GameState.players.find(x => x.id === 'user');
+        if(p) {
+            p.hand.sort((a, b) => (a.rankIdx !== b.rankIdx) ? a.rankIdx - b.rankIdx : a.suitIdx - b.suitIdx);
+            UI.renderHands();
+        }
+    },
+
+    updateTurnUI: function() {
+        document.querySelectorAll('.player-area').forEach(e => e.classList.remove('active-turn'));
+        const p = GameState.players[GameState.currentPlayerIndex];
+        
+        if (p) {
+            document.getElementById(`player-${p.id}`).classList.add('active-turn');
+            const panel = document.getElementById('control-panel');
+            if (p.id === 'user' && !p.skipped) {
+                panel.style.display = 'flex';
+                document.getElementById('btn-pass').disabled = (GameState.lastPlayedCards.length === 0);
+            } else {
+                panel.style.display = 'none';
+            }
+        }
+    },
+
+    startTurn: function () {
+        if (!Net.isHost && Net.conn) return; // Only host manages turns
+
+        clearInterval(GameState.turnTimer);
+        const p = GameState.players[GameState.currentPlayerIndex];
+
+        if (p.skipped) { Game.nextTurn(); return; }
+
+        if (GameState.lastPlayerId === p.netId && GameState.lastPlayedCards.length > 0) {
+            Game.startNewRound();
+            return;
+        }
+
+        Game.updateTurnUI();
+        Net.broadcastState();
+
+        let t = 30; // 30s as requested
+        const badge = document.getElementById(`timer-${p.id}`);
+        badge.innerText = t;
+
+        GameState.turnTimer = setInterval(() => {
+            t--;
+            badge.innerText = t;
+            if (t <= 0) {
+                clearInterval(GameState.turnTimer);
+                if (p.type === 'human') Game.autoPlayUser(); 
+                else if (p.type === 'bot') Game.playBot(p);
+                else {
+                    // Client timed out -> force pass
+                    Game.executePass(p);
+                }
+            }
+        }, 1000);
+
+        if (p.type === 'bot') setTimeout(() => Game.playBot(p), 1500);
+    },
+
+    startNewRound: function () {
+        GameState.lastPlayedCards = [];
+        GameState.passHistory = {};
+        document.getElementById('played-cards').innerHTML = '';
+        UI.showBubble(GameState.lastPlayerId ? GameState.players.find(p=>p.netId===GameState.lastPlayerId)?.id : null, "Vòng mới!", "#4caf50");
+        GameState.players.forEach(pl => {
+            pl.skipped = false;
+            document.getElementById(`player-${pl.id}`).classList.remove('skipped');
+        });
+        Game.startTurn();
+    },
+
+    nextTurn: function () {
+        if (!GameState.isGameActive) return;
+        let loopCount = 0;
+        do {
+            GameState.currentPlayerIndex = (GameState.currentPlayerIndex + 1) % GameState.players.length;
+            loopCount++;
+        } while (GameState.players[GameState.currentPlayerIndex].hand.length === 0 && loopCount < GameState.players.length);
+        Game.startTurn();
+    },
+
+    playCards: function () {
+        const els = document.querySelectorAll('#hand-user .card.selected');
+        if (els.length === 0) return alert("Chọn bài!");
+        const indices = Array.from(els).map(e => parseInt(e.dataset.idx));
+        
+        // If client, send to host
+        if (!Net.isHost && Net.conn) {
+            Net.conn.send({ type: 'PLAY_CARD', id: Net.myId, indices: indices });
+            return;
+        }
+
+        // If host playing locally
+        const user = GameState.players.find(p => p.id === 'user');
+        const cards = indices.map(i => user.hand[i]);
+
+        if (Logic.checkMove(cards, GameState.isFirstGameEver, GameState.lastPlayedCards.length === 0 && GameState.playedCardsHistory.size === 0)) {
+            Game.executeMove(user, cards, indices);
+        } else {
+            alert("Bài không hợp lệ!");
+            els.forEach(e => {
+                e.classList.remove('selected');
+                e.style.transform = "translateX(5px)";
+                setTimeout(() => e.style.transform = "", 100);
+            });
+        }
+    },
+
+    getQuickHint: function () {
+        const user = GameState.players.find(p => p.id === 'user');
+        document.querySelectorAll('#hand-user .card.selected').forEach(e => e.classList.remove('selected'));
+
+        const legalMoves = Logic.getLegalMoves(user.hand, GameState.lastPlayedCards);
+        if (legalMoves.length === 0) {
+            UI.showBubble('user', "Không có hàng!", "#d32f2f");
+            return;
+        }
+
+        const move = legalMoves[GameState.currentHintIndex % legalMoves.length];
+        GameState.currentHintIndex++;
+
+        const cardEls = document.querySelectorAll('#hand-user .card');
+        let tempHand = [...user.hand];
+        move.forEach(c => {
+            let idx = tempHand.findIndex(h => h.value === c.value);
+            if (idx !== -1) {
+                cardEls[idx].classList.add('selected');
+                tempHand[idx] = { value: -999 };
+            }
+        });
+    },
+
+    passTurn: function () {
+        if (!Net.isHost && Net.conn) {
+            Net.conn.send({ type: 'PASS_TURN', id: Net.myId });
+            return;
+        }
+        
+        const user = GameState.players.find(p => p.id === 'user');
+        if (GameState.lastPlayedCards.length === 0) return;
+        Game.executePass(user);
+    },
+
+    executePass: function(player) {
+        if (GameState.lastPlayedCards.length > 0) {
+            const c = Logic.analyzeCombo(GameState.lastPlayedCards);
+            if (c) GameState.passHistory[player.netId] = c.highest;
+        }
+
+        player.skipped = true;
+        document.getElementById(`player-${player.id}`).classList.add('skipped');
+        UI.showBubble(player.id, "Bỏ lượt", "#9e9e9e");
+        Game.nextTurn();
+    },
+
+    autoPlayUser: function () {
+        const user = GameState.players.find(p => p.id === 'user');
+        if (GameState.lastPlayedCards.length === 0) {
+            if (GameState.isFirstGameEver && GameState.playedCardsHistory.size === 0) {
+                let idx = user.hand.findIndex(c => c.value === 0);
+                if (idx !== -1) Game.executeMove(user, [user.hand[idx]], [idx]);
+                else Game.executeMove(user, [user.hand[0]], [0]);
+            } else {
+                Game.executeMove(user, [user.hand[0]], [0]);
+            }
+        }
+        else Game.executePass(user);
+    },
+
+    playBot: function (bot) {
+        if (!Net.isHost) return;
+        const move = AI.mctsBotLogic(bot, GameState.lastPlayedCards);
+        if (move) {
+            // Must enforce 3 Spades on first turn
+            if (GameState.isFirstGameEver && GameState.lastPlayedCards.length === 0 && GameState.playedCardsHistory.size === 0) {
+                if (!move.some(c => c.value === 0)) {
+                    // Force play 3 spades if bot has it
+                    let idx = bot.hand.findIndex(c => c.value === 0);
+                    if(idx !== -1) {
+                        Game.executeMove(bot, [bot.hand[idx]], [idx]);
+                        return;
+                    }
+                }
+            }
+
+            let indices = [];
+            let tempHand = [...bot.hand];
+            move.forEach(c => {
+                let idx = tempHand.findIndex(h => h.value === c.value);
+                if (idx !== -1) {
+                    indices.push(idx);
+                    tempHand[idx] = { value: -999 };
+                }
+            });
+            Game.executeMove(bot, move, indices);
+        } else {
+            Game.executePass(bot);
+        }
+    },
+
+    executeMove: function (player, cards, indices) {
+        GameState.lastPlayedCards = cards;
+        GameState.lastPlayerId = player.netId;
+        cards.forEach(c => GameState.playedCardsHistory.add(c.value));
+
+        indices.sort((a, b) => b - a);
+        indices.forEach(i => player.hand.splice(i, 1));
+
+        const combo = Logic.analyzeCombo(cards);
+        if (combo) {
+            if (combo.type === 'tuquy') UI.showSpecialEffect("TỨ QUÝ!");
+            else if (combo.type === '3thong') UI.showSpecialEffect("3 ĐÔI THÔNG!");
+            else if (combo.type === '4thong') UI.showSpecialEffect("4 ĐÔI THÔNG!");
+            else if (combo.rankStr === '2') UI.showSpecialEffect("HEO!");
+
+            if (['tuquy', '3thong', '4thong'].includes(combo.type) && GameState.lastPlayedCards.length > 0 && GameState.playedCardsHistory.size > cards.length) {
+                UI.showSpecialEffect("CHẶT 🔥");
+            }
+        }
+
+        UI.renderHands();
+
+        const t = document.getElementById('played-cards');
+        t.innerHTML = '';
+        cards.forEach(c => {
+            let d = document.createElement('div');
+            d.className = `card ${c.isRed ? 'red' : 'black'}`;
+            d.innerHTML = `<div class="rank">${c.rank}</div><div class="suit">${c.suit}</div>`;
+            t.appendChild(d);
+        });
+
+        Net.broadcastState();
+
+        if (player.hand.length === 0) {
+            Game.endGame(player, player.name + " CHIẾN THẮNG!");
+            return;
+        }
+        Game.nextTurn();
+    },
+
+    endGame: function (winner, msg) {
+        GameState.isGameActive = false;
+        clearInterval(GameState.turnTimer);
+
+        UI.renderHands();
+        GameState.lastWinnerIndex = GameState.players.findIndex(p => p.netId === winner.netId);
+        
+        Net.broadcastState();
+
+        setTimeout(() => {
+            alert(msg);
+            if (Net.isHost) {
+                // Tự động qua ván mới nếu host (ít nhất 1 người thật) vẫn còn trong game
+                Game.startNextGame();
+            }
+        }, 200);
+        return true;
+    }
+};

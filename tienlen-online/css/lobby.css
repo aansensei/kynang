@@ -1,0 +1,50 @@
+/* LOBBY UI*/
+        #lobby {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0, 0, 0, 0.9);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+        }
+        .lobby-box {
+            background: #2e7d32;
+            padding: 30px;
+            border-radius: 12px;
+            text-align: center;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            border: 2px solid #4caf50;
+            width: 320px;
+        }
+        .lobby-box input {
+            width: 90%;
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 6px;
+            border: none;
+            font-size: 16px;
+            text-align: center;
+        }
+        .lobby-btns {
+            display: flex;
+            gap: 10px;
+            justify-content: center;
+            margin-top: 15px;
+        }
+        .lobby-btns button {
+            flex: 1;
+        }
+        .player-list {
+            margin-top: 20px;
+            text-align: left;
+            background: rgba(0,0,0,0.3);
+            padding: 10px;
+            border-radius: 6px;
+            min-height: 100px;
+        }
+        .player-item {
+            padding: 5px;
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+        }
