@@ -7,10 +7,10 @@
             myId: null,
             roomPlayers: [], // { id, name, isHost }
             
-            initPeer: function(isHost, roomId = null) {
+            initPeer: function(isHost, savedId = null) {
                 return new Promise((resolve, reject) => {
-                    // Generate random 5-digit ID for numpad simplicity
-                    let id = isHost ? Math.floor(10000 + Math.random() * 90000).toString() : null;
+                    // Generate random 5-digit ID for numpad simplicity or use saved ID
+                    let id = isHost ? Math.floor(10000 + Math.random() * 90000).toString() : (savedId || null);
                     Net.peer = new Peer(id, {
                         config: {
                             'iceServers': [
@@ -63,12 +63,20 @@
 
             handleHostData: function(conn, data) {
                 if (data.type === 'JOIN') {
+                    // Check if reconnecting
+                    let existingPlayer = GameState.isGameActive ? GameState.players.find(p => p.netId === data.id) : null;
+                    if (existingPlayer) {
+                        Net.connections = Net.connections.filter(c => c.peer !== data.id);
+                        Net.connections.push(conn);
+                        conn.send({ type: 'STATE_UPDATE', state: Net.buildStateForClient(data.id) });
+                        return;
+                    }
                     if (Net.roomPlayers.length >= 4) {
                         conn.send({ type: 'ERROR', msg: 'Phòng đã đầy!' });
                         return;
                     }
                     Net.connections.push(conn);
-                    Net.roomPlayers.push({ id: data.id, name: data.name, isHost: false });
+                    Net.roomPlayers.push({ id: data.id, name: data.name, isHost: false, isBot: false });
                     Lobby.updateRoomUI();
                     Net.broadcast({ type: 'ROOM_UPDATE', players: Net.roomPlayers });
                 }
@@ -167,20 +175,32 @@
                 
                 // Re-arrange so 'user' is at index 0 for UI layout purposes (Bottom)
                 let myIdx = GameState.players.findIndex(p => p.id === 'user');
+                let len = GameState.players.length;
                 if (myIdx !== -1 && myIdx !== 0) {
                     let rotated = [];
-                    for(let i=0; i<4; i++) {
-                        rotated.push(GameState.players[(myIdx + i) % 4]);
+                    for(let i = 0; i < len; i++) {
+                        rotated.push(GameState.players[(myIdx + i) % len]);
                     }
                     GameState.players = rotated;
-                    state.currentPlayerIndex = (state.currentPlayerIndex - myIdx + 4) % 4;
+                    state.currentPlayerIndex = (state.currentPlayerIndex - myIdx + len) % len;
                 }
                 
                 // Now fix the UI ids based on new position
-                if (GameState.players[0]) GameState.players[0].id = 'user';
-                if (GameState.players[1]) GameState.players[1].id = 'bot3';
-                if (GameState.players[2]) GameState.players[2].id = 'bot1';
-                if (GameState.players[3]) GameState.players[3].id = 'bot2';
+                if (len === 1) {
+                    GameState.players[0].id = 'user';
+                } else if (len === 2) {
+                    GameState.players[0].id = 'user';
+                    GameState.players[1].id = 'bot1'; // Top
+                } else if (len === 3) {
+                    GameState.players[0].id = 'user';
+                    GameState.players[1].id = 'bot3'; // Right
+                    GameState.players[2].id = 'bot2'; // Left
+                } else {
+                    GameState.players[0].id = 'user';
+                    GameState.players[1].id = 'bot3';
+                    GameState.players[2].id = 'bot1';
+                    GameState.players[3].id = 'bot2';
+                }
                 
                 GameState.currentPlayerIndex = state.currentPlayerIndex;
                 GameState.lastPlayedCards = state.lastPlayedCards;
@@ -243,7 +263,16 @@
                 const id = document.getElementById('room-id-input').value.toUpperCase();
                 const name = document.getElementById('player-name').value || 'Player';
                 document.getElementById('join-status').innerText = 'Đang kết nối...';
-                Net.initPeer(false).then(() => {
+                
+                let savedId = localStorage.getItem('tlmn_myId');
+                let savedRoom = localStorage.getItem('tlmn_room');
+                if (savedRoom !== id) {
+                    savedId = null;
+                }
+
+                Net.initPeer(false, savedId).then((myId) => {
+                    localStorage.setItem('tlmn_myId', myId);
+                    localStorage.setItem('tlmn_room', id);
                     Net.joinRoom(id, name).then(() => {
                         document.getElementById('lobby-join').style.display = 'none';
                         document.getElementById('lobby-room').style.display = 'block';
@@ -261,6 +290,14 @@
                     list.innerHTML += `<div class="player-item">${i+1}. ${p.name} ${p.isHost ? '(Host)' : ''}</div>`;
                 });
             },
+            copyId: function() {
+                const id = document.getElementById('display-room-id').innerText;
+                navigator.clipboard.writeText(id).then(() => {
+                    alert("Đã sao chép mã phòng: " + id);
+                }).catch(err => {
+                    alert("Lỗi sao chép!");
+                });
+            },
             addBot: function() {
                 if (!Net.isHost) return;
                 if (Net.roomPlayers.length >= 4) {
@@ -276,6 +313,20 @@
             startGame: function() {
                 document.getElementById('lobby').style.display = 'none';
                 Game.initGame();
+            },
+            reconnect: function() {
+                const id = localStorage.getItem('tlmn_room');
+                if (id) {
+                    document.getElementById('room-id-input').value = id;
+                    Lobby.joinRoom();
+                }
+            }
+        };
+
+        window.onload = function() {
+            if (localStorage.getItem('tlmn_room') && localStorage.getItem('tlmn_myId')) {
+                document.getElementById('btn-reconnect').style.display = 'block';
+                document.getElementById('btn-reconnect').innerText = `Vào Lại Trận (Phòng ${localStorage.getItem('tlmn_room')})`;
             }
         };
 

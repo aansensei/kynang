@@ -18,12 +18,13 @@
 
     <div id="lobby">
         <div class="lobby-box" id="lobby-menu">
-            <h2>Tiến Lên Online</h2>
-            <input type="text" id="player-name" placeholder="Tên của bạn..." value="Người Chơi">
-            <div class="lobby-btns">
-                <button class="primary" onclick="Lobby.createRoom()">Tạo Phòng</button>
-                <button onclick="Lobby.showJoin()">Vào Phòng</button>
+            <h2>Tiến Lên Miền Nam</h2>
+            <div style="margin: 20px 0;">
+                <input type="text" id="player-name" placeholder="Nhập tên của bạn..." maxlength="12">
             </div>
+            <button class="primary" onclick="Lobby.createRoom()" style="width:100%;">Tạo Phòng Mới</button>
+            <button class="primary" onclick="Lobby.showJoin()" style="width:100%; margin-top: 15px; background: #f57c00; color: white;">Vào Phòng</button>
+            <button id="btn-reconnect" onclick="Lobby.reconnect()" style="width:100%; margin-top: 15px; display:none; background: #607d8b; color: white; border:none;">Vào Lại Trận (Reconnect)</button>
         </div>
 
         <div class="lobby-box" id="lobby-join" style="display:none;">
@@ -51,10 +52,10 @@
 
         <div class="lobby-box" id="lobby-room" style="display:none;">
             <h2>Phòng Chờ</h2>
-            <div style="background:#fff; color:#000; padding:10px; border-radius:6px; font-weight:bold; font-size:20px; letter-spacing:2px;" id="display-room-id">
+            <div style="background:#fff; color:#000; padding:10px; border-radius:6px; font-weight:bold; font-size:20px; letter-spacing:2px; cursor:pointer;" id="display-room-id" onclick="Lobby.copyId()">
                 ...
             </div>
-            <p style="font-size: 12px; margin-top:5px;">Gửi ID này cho bạn bè để vào chơi!</p>
+            <p style="font-size: 12px; margin-top:5px;">Bấm vào mã để sao chép. Gửi mã này cho bạn bè!</p>
             <div class="player-list" id="room-players">
                 <!-- Players will be listed here -->
             </div>
