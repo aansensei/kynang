@@ -554,4 +554,33 @@
             transition: all 0.4s cubic-bezier(0.25, 0.46, 0.45, 0.94);
             z-index: 100;
             box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3);
-        }
+        }@media screen and (max-height: 450px) {
+    :root {
+        --card-width: 60px;
+        --card-height: 85px;
+        --card-overlap: -30px;
+    }
+    .card .suit { font-size: 24px; }
+    .card .rank, .card .rank-bottom { font-size: 16px; }
+    #hand-user { height: 95px; }
+    #player-bot2 { left: 10px; }
+    #player-bot3 { right: 10px; }
+    #control-panel { bottom: 10px; right: 10px; flex-direction: row; flex-wrap: wrap; width: 120px;}
+    .action-btn { padding: 8px; font-size: 12px; width: 55px; }
+    #table-area { transform: translate(-50%, -60%) scale(0.8); }
+    #player-user { padding-bottom: env(safe-area-inset-bottom); padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+}
+@media screen and (max-width: 600px) and (orientation: portrait) {
+    :root {
+        --card-width: 50px;
+        --card-height: 70px;
+        --card-overlap: -35px;
+    }
+    .card .suit { font-size: 20px; }
+    .card .rank, .card .rank-bottom { font-size: 14px; }
+    #table-area { transform: translate(-50%, -60%) scale(0.6); }
+    #player-bot2 { left: 5px; top: 30%; }
+    #player-bot3 { right: 5px; top: 30%; }
+    #control-panel { bottom: 120px; right: 5px; }
+    .action-btn { width: 60px; font-size: 11px; padding: 8px; }
+}

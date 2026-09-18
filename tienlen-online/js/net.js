@@ -225,6 +225,7 @@
                     document.getElementById('display-room-id').innerText = id;
                     document.getElementById('in-game-room-id').innerText = `Phòng: ${id}`;
                     document.getElementById('btn-start-game').style.display = 'block';
+                    document.getElementById('btn-add-bot').style.display = 'block';
                     document.getElementById('wait-msg').style.display = 'none';
                     Net.roomPlayers.push({ id: id, name: name, isHost: true });
                     Lobby.updateRoomUI();
@@ -259,6 +260,18 @@
                 Net.roomPlayers.forEach((p, i) => {
                     list.innerHTML += `<div class="player-item">${i+1}. ${p.name} ${p.isHost ? '(Host)' : ''}</div>`;
                 });
+            },
+            addBot: function() {
+                if (!Net.isHost) return;
+                if (Net.roomPlayers.length >= 4) {
+                    alert("Phòng đã đầy 4 người!");
+                    return;
+                }
+                let rName = BOT_NAMES[Math.floor(Math.random() * BOT_NAMES.length)];
+                let rNum = Math.floor(Math.random() * 90 + 10);
+                Net.roomPlayers.push({ id: 'bot_' + Math.random().toString(36).substring(2), name: `${rName}.${rNum} (Máy)`, isHost: false, isBot: true });
+                Lobby.updateRoomUI();
+                Net.broadcast({ type: 'ROOM_UPDATE', players: Net.roomPlayers });
             },
             startGame: function() {
                 document.getElementById('lobby').style.display = 'none';
