@@ -12,11 +12,15 @@
             background-size: 30px 30px;
             color: white;
             margin: 0;
-            height: 100vh;
+            min-height: 100vh;
+            min-height: 100dvh;
             display: flex;
             flex-direction: column;
             overflow: hidden;
             user-select: none;
+            -webkit-user-select: none;
+            -webkit-tap-highlight-color: transparent;
+            touch-action: manipulation;
         }
 
         /* --- TOP BAR --- */
@@ -54,6 +58,7 @@
         button {
             background: rgba(255, 255, 255, 0.1);
             color: white;
+            min-height: 44px;
         }
 
         button:hover {
@@ -103,9 +108,11 @@
             z-index: 1;
         }
 
-        .card:hover {
-            transform: translateY(-15px);
-            z-index: 50;
+        @media (hover: hover) {
+            .card:hover {
+                transform: translateY(-15px);
+                z-index: 50;
+            }
         }
 
         .card .rank {
@@ -581,6 +588,6 @@
     #table-area { transform: translate(-50%, -60%) scale(0.6); }
     #player-bot2 { left: 5px; top: 30%; }
     #player-bot3 { right: 5px; top: 30%; }
-    #control-panel { bottom: 120px; right: 5px; }
-    .action-btn { width: 60px; font-size: 11px; padding: 8px; }
+    #control-panel { bottom: calc(120px + env(safe-area-inset-bottom)); right: max(5px, env(safe-area-inset-right)); }
+    .action-btn { width: 68px; min-height: 44px; font-size: 11px; padding: 8px; }
 }

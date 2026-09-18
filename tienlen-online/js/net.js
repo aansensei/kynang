@@ -6,6 +6,28 @@
             isHost: false,
             myId: null,
             roomPlayers: [], // { id, name, isHost }
+            connectionTimeout: null,
+
+            destroyPeer: function() {
+                clearTimeout(Net.connectionTimeout);
+                Net.connectionTimeout = null;
+                if (Net.conn) Net.conn.close();
+                if (Net.peer && !Net.peer.destroyed) Net.peer.destroy();
+                Net.peer = null;
+                Net.conn = null;
+                Net.connections = [];
+                Net.roomPlayers = [];
+                Net.myId = null;
+                Net.isHost = false;
+            },
+
+            getConnectionError: function(err) {
+                const type = err && err.type;
+                if (type === 'peer-unavailable') return 'Không tìm thấy phòng. Kiểm tra lại mã phòng hoặc nhờ chủ phòng tạo lại.';
+                if (type === 'network' || type === 'socket-error') return 'Không thể kết nối máy chủ phòng. Hãy kiểm tra mạng rồi thử lại.';
+                if (type === 'unavailable-id') return 'Mã hoặc danh tính kết nối đang được dùng. Hãy thử lại.';
+                return 'Kết nối phòng thất bại. Hãy thử lại sau vài giây.';
+            },
             
             initPeer: function(isHost, savedId = null) {
                 return new Promise((resolve, reject) => {
@@ -14,10 +36,11 @@
                     Net.peer = new Peer(id, {
                         config: {
                             'iceServers': [
-                                { url: 'stun:stun.l.google.com:19302' },
-                                { url: 'stun:stun1.l.google.com:19302' }
+                                { urls: 'stun:stun.l.google.com:19302' },
+                                { urls: 'stun:stun1.l.google.com:19302' }
                             ]
-                        }
+                        },
+                        debug: 1
                     });
                     
                     Net.peer.on('open', function(assignedId) {
@@ -27,11 +50,22 @@
                     });
 
                     Net.peer.on('error', function(err) {
-                        reject(err);
+                        if (!Net.myId) {
+                            reject(err);
+                            return;
+                        }
+                        if (!Net.isHost) Lobby.showJoinError(Net.getConnectionError(err));
+                    });
+
+                    Net.peer.on('disconnected', function() {
+                        if (Net.peer && !Net.peer.destroyed) Net.peer.reconnect();
                     });
 
                     if (isHost) {
                         Net.peer.on('connection', function(conn) {
+                            conn.on('error', function() {
+                                conn.close();
+                            });
                             conn.on('data', function(data) {
                                 Net.handleHostData(conn, data);
                             });
@@ -47,17 +81,33 @@
 
             joinRoom: function(roomId, name) {
                 return new Promise((resolve, reject) => {
-                    Net.conn = Net.peer.connect(roomId);
+                    let settled = false;
+                    const finish = function(callback, value) {
+                        if (settled) return;
+                        settled = true;
+                        clearTimeout(Net.connectionTimeout);
+                        Net.connectionTimeout = null;
+                        callback(value);
+                    };
+
+                    Net.conn = Net.peer.connect(roomId, { reliable: true });
                     Net.conn.on('open', function() {
                         Net.conn.send({ type: 'JOIN', name: name, id: Net.myId });
-                        resolve();
+                        finish(resolve);
                     });
                     Net.conn.on('data', function(data) {
                         Net.handleClientData(data);
                     });
                     Net.conn.on('error', function(err) {
-                        reject(err);
+                        finish(reject, err);
                     });
+                    Net.conn.on('close', function() {
+                        if (!settled) finish(reject, { type: 'peer-unavailable' });
+                    });
+                    Net.connectionTimeout = setTimeout(function() {
+                        if (Net.conn) Net.conn.close();
+                        finish(reject, { type: 'connection-timeout' });
+                    }, 15000);
                 });
             },
 
@@ -73,6 +123,7 @@
                     }
                     if (Net.roomPlayers.length >= 4) {
                         conn.send({ type: 'ERROR', msg: 'Phòng đã đầy!' });
+                        conn.close();
                         return;
                     }
                     Net.connections.push(conn);
@@ -120,6 +171,7 @@
             },
 
             broadcast: function(data) {
+                Net.connections = Net.connections.filter(conn => conn.open);
                 Net.connections.forEach(conn => conn.send(data));
             },
 
@@ -127,6 +179,7 @@
                 if (!Net.isHost) return;
                 // Host sends tailored state to each client to hide other hands
                 Net.connections.forEach(conn => {
+                    if (!conn.open) return;
                     let clientId = conn.peer;
                     let state = Net.buildStateForClient(clientId);
                     conn.send({ type: 'STATE_UPDATE', state: state });
@@ -239,6 +292,9 @@
             },
             createRoom: function() {
                 const name = document.getElementById('player-name').value || 'Host';
+                const createButton = document.querySelector('#lobby-menu .primary');
+                createButton.disabled = true;
+                createButton.innerText = 'Đang tạo phòng...';
                 Net.initPeer(true).then(id => {
                     document.getElementById('lobby-menu').style.display = 'none';
                     document.getElementById('lobby-room').style.display = 'block';
@@ -249,6 +305,11 @@
                     document.getElementById('wait-msg').style.display = 'none';
                     Net.roomPlayers.push({ id: id, name: name, isHost: true });
                     Lobby.updateRoomUI();
+                }).catch(err => {
+                    Net.destroyPeer();
+                    alert(Net.getConnectionError(err));
+                    createButton.disabled = false;
+                    createButton.innerText = 'Tạo Phòng Mới';
                 });
             },
             showJoin: function() {
@@ -258,11 +319,21 @@
             backToMenu: function() {
                 document.getElementById('lobby-join').style.display = 'none';
                 document.getElementById('lobby-menu').style.display = 'block';
+                Lobby.showJoinError('');
+            },
+            showJoinError: function(message) {
+                document.getElementById('join-status').innerText = message;
             },
             joinRoom: function() {
                 const id = document.getElementById('room-id-input').value.toUpperCase();
                 const name = document.getElementById('player-name').value || 'Player';
-                document.getElementById('join-status').innerText = 'Đang kết nối...';
+                if (id.length !== 5) {
+                    Lobby.showJoinError('Mã phòng phải có đủ 5 chữ số.');
+                    return;
+                }
+                const joinButton = document.querySelector('#lobby-join .primary');
+                joinButton.disabled = true;
+                Lobby.showJoinError('Đang kết nối với chủ phòng...');
                 
                 let savedId = localStorage.getItem('tlmn_myId');
                 let savedRoom = localStorage.getItem('tlmn_room');
@@ -278,9 +349,12 @@
                         document.getElementById('lobby-room').style.display = 'block';
                         document.getElementById('in-game-room-id').innerText = `Phòng: ${id}`;
                         document.getElementById('display-room-id').innerText = id;
+                        joinButton.disabled = false;
                     });
                 }).catch(err => {
-                    document.getElementById('join-status').innerText = 'Lỗi kết nối!';
+                    Net.destroyPeer();
+                    joinButton.disabled = false;
+                    Lobby.showJoinError(Net.getConnectionError(err));
                 });
             },
             updateRoomUI: function() {
@@ -292,11 +366,30 @@
             },
             copyId: function() {
                 const id = document.getElementById('display-room-id').innerText;
-                navigator.clipboard.writeText(id).then(() => {
+                const copied = function() {
                     alert("Đã sao chép mã phòng: " + id);
-                }).catch(err => {
-                    alert("Lỗi sao chép!");
-                });
+                };
+                if (navigator.clipboard && window.isSecureContext) {
+                    navigator.clipboard.writeText(id).then(copied).catch(function() {
+                        Lobby.copyIdFallback(id, copied);
+                    });
+                    return;
+                }
+                Lobby.copyIdFallback(id, copied);
+            },
+            copyIdFallback: function(id, onSuccess) {
+                const input = document.createElement('textarea');
+                input.value = id;
+                input.setAttribute('readonly', '');
+                input.style.position = 'fixed';
+                input.style.opacity = '0';
+                document.body.appendChild(input);
+                input.select();
+                input.setSelectionRange(0, input.value.length);
+                const copied = document.execCommand('copy');
+                input.remove();
+                if (copied) onSuccess();
+                else alert('Không thể sao chép mã phòng. Hãy ghi lại mã này: ' + id);
             },
             addBot: function() {
                 if (!Net.isHost) return;
@@ -330,4 +423,3 @@
             }
         };
 
-        

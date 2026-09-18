@@ -1,6 +1,6 @@
 /* LOBBY UI*/
         #lobby {
-            position: absolute;
+            position: fixed;
             top: 0; left: 0; right: 0; bottom: 0;
             background: rgba(0, 0, 0, 0.9);
             display: flex;
@@ -8,6 +8,9 @@
             justify-content: center;
             align-items: center;
             z-index: 1000;
+            min-height: 100dvh;
+            padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+            box-sizing: border-box;
         }
         .lobby-box {
             background: #2e7d32;
@@ -17,6 +20,8 @@
             box-shadow: 0 10px 30px rgba(0,0,0,0.5);
             border: 2px solid #4caf50;
             width: 320px;
+            max-width: 100%;
+            box-sizing: border-box;
         }
         .lobby-box input {
             width: 90%;
