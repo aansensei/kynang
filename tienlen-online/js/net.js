@@ -14,15 +14,7 @@
             },
 
             getIceServers: async function() {
-                const fallback = [
-                    { urls: 'stun:stun.l.google.com:19302' },
-                    { urls: 'stun:stun1.l.google.com:19302' }
-                ];
-                const apiKey = TienLenConfig.turnApiKey;
-                if (!apiKey) return fallback;
-
-                const url = `https://${TienLenConfig.meteredDomain}/api/v1/turn/credentials?apiKey=${encodeURIComponent(apiKey)}`;
-                const response = await fetch(url);
+                const response = await fetch(TienLenConfig.turnCredentialsUrl, { cache: 'no-store' });
                 if (!response.ok) throw { type: 'turn-config' };
                 const iceServers = await response.json();
                 if (!Array.isArray(iceServers) || iceServers.length === 0) throw { type: 'turn-config' };
@@ -354,23 +346,6 @@
             showJoin: function() {
                 document.getElementById('lobby-menu').style.display = 'none';
                 document.getElementById('lobby-join').style.display = 'block';
-            },
-            showConnectionSettings: function() {
-                const settings = document.getElementById('connection-settings');
-                const visible = settings.style.display === 'block';
-                settings.style.display = visible ? 'none' : 'block';
-                if (!visible) document.getElementById('turn-api-key').value = TienLenConfig.turnApiKey;
-            },
-            saveConnectionSettings: function() {
-                const apiKey = document.getElementById('turn-api-key').value.trim();
-                const status = document.getElementById('connection-settings-status');
-                if (apiKey.length < 16) {
-                    status.innerText = 'API key chưa hợp lệ.';
-                    return;
-                }
-                TienLenConfig.turnApiKey = apiKey;
-                localStorage.setItem('tlmn_turn_api_key', apiKey);
-                status.innerText = 'Đã lưu trên thiết bị này.';
             },
             backToMenu: function() {
                 document.getElementById('lobby-join').style.display = 'none';

@@ -1,4 +1,3 @@
 const TienLenConfig = {
-    meteredDomain: 'kynang.metered.live',
-    turnApiKey: localStorage.getItem('tlmn_turn_api_key') || ''
+    turnCredentialsUrl: 'https://kynang-turn-relay.nguyencaothienan937.workers.dev/turn'
 };
