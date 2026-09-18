@@ -43,6 +43,10 @@ const Game = {
             });
         });
 
+        const playerCards = GameState.players.flatMap(player => player.hand);
+        const hasThreeSpades = playerCards.some(card => card.value === 0);
+        GameState.openingCardValue = hasThreeSpades ? 0 : Math.min(...playerCards.map(card => card.value));
+
         // Add UI seating based on player count
         let len = GameState.players.length;
         if (len === 1) { // 1 player offline testing
@@ -245,11 +249,16 @@ const Game = {
         // If host playing locally
         const user = GameState.players.find(p => p.id === 'user');
         const cards = indices.map(i => user.hand[i]);
+        const isFirstTurn = GameState.lastPlayedCards.length === 0 && GameState.playedCardsHistory.size === 0;
 
-        if (Logic.checkMove(cards, GameState.isFirstGameEver, GameState.lastPlayedCards.length === 0 && GameState.playedCardsHistory.size === 0)) {
+        if (Logic.checkMove(cards, GameState.isFirstGameEver, isFirstTurn)) {
             Game.executeMove(user, cards, indices);
         } else {
-            alert("Bài không hợp lệ!");
+            const openingCard = new Card(Math.floor(GameState.openingCardValue / 4), GameState.openingCardValue % 4);
+            const message = GameState.isFirstGameEver && isFirstTurn
+                ? `Ván đầu phải đánh ${openingCard.rank}${openingCard.suit}!`
+                : 'Bài không hợp lệ!';
+            alert(message);
             els.forEach(e => {
                 e.classList.remove('selected');
                 e.style.transform = "translateX(5px)";

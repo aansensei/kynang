@@ -85,8 +85,11 @@
                 let reason = "";
 
                 if (GameState.isFirstGameEver) {
-                    GameState.players.forEach((p, i) => { if (p.hand.some(c => c.value === 0)) startIdx = i; });
-                    reason = "Bắt đầu: Ai có 3 Bích đi trước";
+                    GameState.players.forEach((p, i) => {
+                        if (p.hand.some(c => c.value === GameState.openingCardValue)) startIdx = i;
+                    });
+                    const openingCard = new Card(Math.floor(GameState.openingCardValue / 4), GameState.openingCardValue % 4);
+                    reason = `Bắt đầu: Ai có ${openingCard.rank}${openingCard.suit} đi trước`;
                 } else {
                     if (GameState.lastWinnerIndex !== -1 && GameState.lastWinnerIndex < GameState.players.length) {
                         startIdx = GameState.lastWinnerIndex;
@@ -129,5 +132,3 @@
                 setTimeout(() => el.remove(), 1500);
             }
         };
-
-        

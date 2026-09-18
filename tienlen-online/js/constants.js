@@ -38,6 +38,7 @@ const GameState = {
     turnTimer: null,
     isGameActive: false,
     isFirstGameEver: true,
+    openingCardValue: 0,
     lastWinnerIndex: -1,
     playedCardsHistory: new Set(),
     passHistory: {},

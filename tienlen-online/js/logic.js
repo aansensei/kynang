@@ -40,7 +40,7 @@ const Logic = {
         if (!myCombo) return false;
 
         if (isFirstGameEver && isFirstTurn) {
-            if (!cards.some(c => c.value === 0)) return false; // Phải có 3 Bích
+            if (!cards.some(c => c.value === GameState.openingCardValue)) return false;
         }
 
         if (GameState.lastPlayedCards.length === 0) return true;
@@ -168,6 +168,9 @@ const Logic = {
 
         if (!tableCombo) {
             moves = [...straights, ...threePairs, ...fourPairs, ...quads, ...triples, ...pairs, ...singles];
+            if (GameState.isFirstGameEver && GameState.playedCardsHistory.size === 0) {
+                moves = moves.filter(move => move.some(card => card.value === GameState.openingCardValue));
+            }
         } else {
             if (tableCombo.type === 'rac') {
                 singles.forEach(m => { if (Logic.checkMove(m, false, false)) moves.push(m); });
