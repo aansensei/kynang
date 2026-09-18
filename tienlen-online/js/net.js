@@ -7,6 +7,11 @@
             myId: null,
             roomPlayers: [], // { id, name, isHost }
             connectionTimeout: null,
+            connectionReject: null,
+
+            getHostPeerId: function(roomId) {
+                return `tlmn-aansensei-${roomId}`;
+            },
 
             destroyPeer: function() {
                 clearTimeout(Net.connectionTimeout);
@@ -19,6 +24,7 @@
                 Net.roomPlayers = [];
                 Net.myId = null;
                 Net.isHost = false;
+                Net.connectionReject = null;
             },
 
             getConnectionError: function(err) {
@@ -26,13 +32,15 @@
                 if (type === 'peer-unavailable') return 'Không tìm thấy phòng. Kiểm tra lại mã phòng hoặc nhờ chủ phòng tạo lại.';
                 if (type === 'network' || type === 'socket-error') return 'Không thể kết nối máy chủ phòng. Hãy kiểm tra mạng rồi thử lại.';
                 if (type === 'unavailable-id') return 'Mã hoặc danh tính kết nối đang được dùng. Hãy thử lại.';
+                if (type === 'webrtc' || type === 'connection-timeout') return 'Hai mạng không thể tạo kết nối trực tiếp. Hãy thử đổi một máy sang mạng khác hoặc dùng TURN relay.';
                 return 'Kết nối phòng thất bại. Hãy thử lại sau vài giây.';
             },
             
             initPeer: function(isHost, savedId = null) {
                 return new Promise((resolve, reject) => {
                     // Generate random 5-digit ID for numpad simplicity or use saved ID
-                    let id = isHost ? Math.floor(10000 + Math.random() * 90000).toString() : (savedId || null);
+                    let roomId = isHost ? Math.floor(10000 + Math.random() * 90000).toString() : null;
+                    let id = isHost ? Net.getHostPeerId(roomId) : (savedId || null);
                     Net.peer = new Peer(id, {
                         config: {
                             'iceServers': [
@@ -46,12 +54,16 @@
                     Net.peer.on('open', function(assignedId) {
                         Net.myId = assignedId;
                         Net.isHost = isHost;
-                        resolve(assignedId);
+                        resolve({ peerId: assignedId, roomId: roomId });
                     });
 
                     Net.peer.on('error', function(err) {
                         if (!Net.myId) {
                             reject(err);
+                            return;
+                        }
+                        if (!Net.isHost && Net.connectionReject) {
+                            Net.connectionReject(err);
                             return;
                         }
                         if (!Net.isHost) Lobby.showJoinError(Net.getConnectionError(err));
@@ -73,6 +85,7 @@
                                 Net.connections = Net.connections.filter(c => c.peer !== conn.peer);
                                 Net.roomPlayers = Net.roomPlayers.filter(p => p.id !== conn.peer);
                                 Lobby.updateRoomUI();
+                                Net.broadcast({ type: 'ROOM_UPDATE', players: Net.roomPlayers });
                             });
                         });
                     }
@@ -87,10 +100,15 @@
                         settled = true;
                         clearTimeout(Net.connectionTimeout);
                         Net.connectionTimeout = null;
+                        Net.connectionReject = null;
                         callback(value);
                     };
 
-                    Net.conn = Net.peer.connect(roomId, { reliable: true });
+                    Net.connectionReject = function(err) {
+                        finish(reject, err);
+                    };
+
+                    Net.conn = Net.peer.connect(Net.getHostPeerId(roomId), { reliable: true });
                     Net.conn.on('open', function() {
                         Net.conn.send({ type: 'JOIN', name: name, id: Net.myId });
                         finish(resolve);
@@ -295,15 +313,15 @@
                 const createButton = document.querySelector('#lobby-menu .primary');
                 createButton.disabled = true;
                 createButton.innerText = 'Đang tạo phòng...';
-                Net.initPeer(true).then(id => {
+                Net.initPeer(true).then(({ peerId, roomId }) => {
                     document.getElementById('lobby-menu').style.display = 'none';
                     document.getElementById('lobby-room').style.display = 'block';
-                    document.getElementById('display-room-id').innerText = id;
-                    document.getElementById('in-game-room-id').innerText = `Phòng: ${id}`;
+                    document.getElementById('display-room-id').innerText = roomId;
+                    document.getElementById('in-game-room-id').innerText = `Phòng: ${roomId}`;
                     document.getElementById('btn-start-game').style.display = 'block';
                     document.getElementById('btn-add-bot').style.display = 'block';
                     document.getElementById('wait-msg').style.display = 'none';
-                    Net.roomPlayers.push({ id: id, name: name, isHost: true });
+                    Net.roomPlayers.push({ id: peerId, name: name, isHost: true });
                     Lobby.updateRoomUI();
                 }).catch(err => {
                     Net.destroyPeer();
@@ -341,8 +359,8 @@
                     savedId = null;
                 }
 
-                Net.initPeer(false, savedId).then((myId) => {
-                    localStorage.setItem('tlmn_myId', myId);
+                Net.initPeer(false, savedId).then(({ peerId }) => {
+                    localStorage.setItem('tlmn_myId', peerId);
                     localStorage.setItem('tlmn_room', id);
                     Net.joinRoom(id, name).then(() => {
                         document.getElementById('lobby-join').style.display = 'none';
