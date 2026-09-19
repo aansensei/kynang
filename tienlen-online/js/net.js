@@ -465,6 +465,9 @@
                 Net.broadcast({ type: 'ROOM_UPDATE', players: Net.roomPlayers });
             },
             startGame: function() {
+                if (Net.isHost && Net.roomPlayers.length === 1) {
+                    while (Net.roomPlayers.length < 4) Lobby.addBot();
+                }
                 if (Net.isHost) Presence.send('game_started', Net.roomId);
                 document.getElementById('lobby').style.display = 'none';
                 Game.initGame();
