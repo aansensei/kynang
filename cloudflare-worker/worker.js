@@ -180,14 +180,17 @@ async function handleRegister(request, env) {
     const salt = toBase64Url(crypto.getRandomValues(new Uint8Array(16)));
     const now = Date.now();
     try {
+        const existing = await env.GAME_DB.prepare('SELECT 1 FROM users WHERE username = ? COLLATE NOCASE').bind(username).first();
+        if (existing) return json(request, { error: 'Tên đăng nhập đã được sử dụng.' }, 409);
         await env.GAME_DB.batch([
             env.GAME_DB.prepare('INSERT INTO users (id, username, password_salt, password_hash, balance, created_at) VALUES (?, ?, ?, ?, ?, ?)')
                 .bind(userId, username, salt, await hashPassword(password, salt), startingBalance, now),
             env.GAME_DB.prepare('INSERT INTO wallet_ledger (id, user_id, amount, balance_after, reason, reference, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
                 .bind(crypto.randomUUID(), userId, startingBalance, startingBalance, 'Tặng Xu tài khoản mới', `welcome:${userId}`, now)
         ]);
-    } catch {
-        return json(request, { error: 'Tên đăng nhập đã được sử dụng.' }, 409);
+    } catch (error) {
+        if (/unique constraint/i.test(String(error?.message || ''))) return json(request, { error: 'Tên đăng nhập đã được sử dụng.' }, 409);
+        return json(request, { error: 'Dữ liệu tài khoản chưa sẵn sàng. Hãy chạy lại toàn bộ schema.sql trong D1.' }, 503);
     }
     const token = await createSession(env, userId);
     return json(request, { token, user: { id: userId, username, balance: startingBalance } }, 201);
@@ -305,7 +308,7 @@ async function getMatchForUser(request, env, matchId) {
     return { user: authenticated.user, match };
 }
 
-function calculateMatchPayouts(match, ranks, dut3, chops) {
+function calculateMatchPayouts(match, ranks, dut3) {
     const participants = ranks.length;
     const payouts = new Map();
     ranks.forEach(row => payouts.set(row.userId, (participants + 1 - 2 * row.rank) * match.stake));
@@ -324,11 +327,6 @@ function calculateMatchPayouts(match, ranks, dut3, chops) {
             payouts.set(winner.userId, payouts.get(winner.userId) + penalty);
         });
     }
-    chops.forEach(chop => {
-        const amount = chop.twos * match.stake * 2;
-        payouts.set(chop.targetId, payouts.get(chop.targetId) - amount);
-        payouts.set(chop.chopperId, payouts.get(chop.chopperId) + amount);
-    });
     return ranks.map(row => ({ userId: row.userId, amount: payouts.get(row.userId), rank: row.rank, remainingTwos: row.remainingTwos }));
 }
 
@@ -342,15 +340,76 @@ async function handleProposeMatch(request, env, matchId) {
     const playerIds = new Set(players.results.map(player => player.userId));
     const validRanks = ranks.length === context.match.player_count && new Set(ranks.map(row => row.userId)).size === ranks.length && ranks.every(row => playerIds.has(row.userId) && Number.isInteger(row.rank) && row.rank >= 1 && row.rank <= ranks.length && Number.isInteger(row.remainingTwos) && row.remainingTwos >= 0 && row.remainingTwos <= 4) && new Set(ranks.map(row => row.rank)).size === ranks.length;
     if (!validRanks) return json(request, { error: 'Xếp hạng không hợp lệ.' }, 400);
-    const chops = Array.isArray(body?.chops) ? body.chops.map(chop => ({ chopperId: typeof chop?.chopperId === 'string' ? chop.chopperId : '', targetId: typeof chop?.targetId === 'string' ? chop.targetId : '', twos: Number(chop?.twos) })).filter(chop => playerIds.has(chop.chopperId) && playerIds.has(chop.targetId) && chop.chopperId !== chop.targetId && Number.isInteger(chop.twos) && chop.twos >= 1 && chop.twos <= 2) : [];
-    const payouts = calculateMatchPayouts(context.match, ranks, body?.dut3 === true, chops);
-    const proposal = JSON.stringify({ payouts, dut3: body?.dut3 === true, chops });
+    const payouts = calculateMatchPayouts(context.match, ranks, body?.dut3 === true);
+    const proposal = JSON.stringify({ payouts, dut3: body?.dut3 === true });
     const now = Date.now();
     await env.GAME_DB.batch([
         env.GAME_DB.prepare("UPDATE game_matches SET status = 'proposed', proposal_json = ?, proposed_at = ? WHERE id = ?").bind(proposal, now, matchId),
         env.GAME_DB.prepare('DELETE FROM game_match_confirmations WHERE match_id = ?').bind(matchId)
     ]);
     return json(request, { payouts, dut3: body?.dut3 === true, stake: context.match.stake });
+}
+
+async function handleSettleChopRound(request, env, matchId) {
+    const context = await getMatchForUser(request, env, matchId);
+    if (context.error) return context.error;
+    if (context.match.host_user_id !== context.user.id || context.match.status !== 'active') return json(request, { error: 'Không thể tính vòng chặt này.' }, 409);
+    const body = await readJson(request);
+    const roundId = typeof body?.roundId === 'string' && /^[a-f0-9-]{36}$/.test(body.roundId) ? body.roundId : '';
+    const events = Array.isArray(body?.events) ? body.events.map(event => ({
+        chopperId: typeof event?.chopperId === 'string' ? event.chopperId : '',
+        targetId: typeof event?.targetId === 'string' ? event.targetId : '',
+        units: Number(event?.units)
+    })) : [];
+    if (!roundId || !events.length || events.length > 8 || events.some(event => !/^[a-f0-9-]{36}$/.test(event.chopperId) || !/^[a-f0-9-]{36}$/.test(event.targetId) || event.chopperId === event.targetId || !Number.isInteger(event.units) || event.units < 1 || event.units > 2)) {
+        return json(request, { error: 'Dữ liệu chặt không hợp lệ.' }, 400);
+    }
+    const players = await env.GAME_DB.prepare('SELECT user_id AS userId FROM game_match_players WHERE match_id = ?').bind(matchId).all();
+    const playerIds = new Set(players.results.map(player => player.userId));
+    if (events.some(event => !playerIds.has(event.chopperId) || !playerIds.has(event.targetId))) return json(request, { error: 'Người chặt không thuộc ván này.' }, 400);
+
+    const deltas = new Map();
+    events.forEach(event => {
+        const amount = event.units * context.match.stake * 2;
+        deltas.set(event.targetId, (deltas.get(event.targetId) || 0) - amount);
+        deltas.set(event.chopperId, (deltas.get(event.chopperId) || 0) + amount);
+    });
+    const changedIds = [...deltas.keys()];
+    const users = new Map();
+    for (const userId of changedIds) {
+        const user = await env.GAME_DB.prepare('SELECT id, balance FROM users WHERE id = ?').bind(userId).first();
+        if (!user || user.balance + deltas.get(userId) < 0) return json(request, { error: 'Một người chơi không đủ Xu để tính vòng chặt.' }, 409);
+        users.set(userId, user);
+    }
+
+    const reference = `chop-round:${matchId}:${roundId}`;
+    const alreadySettled = await env.GAME_DB.prepare('SELECT 1 FROM wallet_ledger WHERE reference = ? LIMIT 1').bind(`${reference}:${changedIds[0]}`).first();
+    if (alreadySettled) return json(request, { settled: true, balances: changedIds.map(userId => ({ userId, balance: users.get(userId).balance })) });
+
+    const now = Date.now();
+    const statements = [];
+    changedIds.forEach(userId => {
+        const user = users.get(userId);
+        const amount = deltas.get(userId);
+        const balanceAfter = user.balance + amount;
+        statements.push(env.GAME_DB.prepare('UPDATE users SET balance = ? WHERE id = ?').bind(balanceAfter, userId));
+        statements.push(env.GAME_DB.prepare('INSERT INTO wallet_ledger (id, user_id, amount, balance_after, reason, reference, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+            .bind(crypto.randomUUID(), userId, amount, balanceAfter, 'Chặt trong ván Tiến Lên', `${reference}:${userId}`, now));
+    });
+    try {
+        await env.GAME_DB.batch(statements);
+    } catch (error) {
+        if (/unique constraint/i.test(String(error?.message || ''))) {
+            const balances = [];
+            for (const userId of changedIds) {
+                const user = await env.GAME_DB.prepare('SELECT id, balance FROM users WHERE id = ?').bind(userId).first();
+                if (user) balances.push({ userId, balance: user.balance });
+            }
+            return json(request, { settled: true, balances });
+        }
+        return json(request, { error: 'Không thể tính Xu vòng chặt.' }, 503);
+    }
+    return json(request, { settled: true, balances: changedIds.map(userId => ({ userId, balance: users.get(userId).balance + deltas.get(userId) })) });
 }
 
 async function handleConfirmMatch(request, env, matchId) {
@@ -514,11 +573,11 @@ export default {
         if (url.pathname === '/matches' && request.method === 'POST') return handleCreateMatch(request, env);
         const matchReadPath = url.pathname.match(/^\/matches\/([a-f0-9-]{36})$/);
         if (matchReadPath && request.method === 'GET') return handleReadMatch(request, env, matchReadPath[1]);
-        const matchPath = url.pathname.match(/^\/matches\/([a-f0-9-]{36})\/(propose|confirm)$/);
+        const matchPath = url.pathname.match(/^\/matches\/([a-f0-9-]{36})\/(propose|confirm|chops)$/);
         if (matchPath && request.method === 'POST') {
-            return matchPath[2] === 'propose'
-                ? handleProposeMatch(request, env, matchPath[1])
-                : handleConfirmMatch(request, env, matchPath[1]);
+            if (matchPath[2] === 'propose') return handleProposeMatch(request, env, matchPath[1]);
+            if (matchPath[2] === 'chops') return handleSettleChopRound(request, env, matchPath[1]);
+            return handleConfirmMatch(request, env, matchPath[1]);
         }
         if (url.pathname === '/presence' && request.method === 'POST') return handlePresence(request, env);
         if (url.pathname === '/admin/login' && request.method === 'POST') return handleAdminLogin(request, env);

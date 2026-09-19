@@ -82,6 +82,7 @@ const Game = {
         GameState.passHistory = {};
         GameState.lastMoveEffect = null;
         GameState.chopEvents = [];
+        GameState.lastMoveWasChop = false;
         GameState.preMoveCardValues.clear();
 
         // Send state to clients before dealing
@@ -237,9 +238,17 @@ const Game = {
         if (p.type === 'bot') setTimeout(() => Game.playBot(p), 1500);
     },
 
-    startNewRound: function () {
+    startNewRound: async function () {
+        try {
+            await WalletGame.settlePendingChops();
+        } catch (error) {
+            alert(`Không thể tính Xu vòng chặt: ${error.message}`);
+            setTimeout(() => Game.startNewRound(), 2000);
+            return;
+        }
         GameState.lastPlayedCards = [];
         GameState.passHistory = {};
+        GameState.lastMoveWasChop = false;
         document.getElementById('played-cards').innerHTML = '';
         UI.showBubble(GameState.lastPlayerId ? GameState.players.find(p=>p.netId===GameState.lastPlayerId)?.id : null, "Vòng mới!", "#4caf50");
         GameState.players.forEach(pl => {
@@ -377,10 +386,15 @@ const Game = {
         const previousCards = GameState.lastPlayedCards;
         const previousPlayerId = GameState.lastPlayerId;
         const combo = Logic.analyzeCombo(cards);
-        const choppedTwos = previousCards.filter(card => card.rank === '2').length;
-        if (choppedTwos && previousPlayerId && ['tuquy', '3thong', '4thong'].includes(combo?.type)) {
-            GameState.chopEvents.push({ chopperId: player.netId, targetId: previousPlayerId, twos: choppedTwos });
+        const previousCombo = Logic.analyzeCombo(previousCards);
+        const canChop = previousCombo && ['tuquy', '3thong', '4thong'].includes(combo?.type);
+        const targetIsTwo = previousCombo && ['rac', 'doi'].includes(previousCombo.type) && previousCombo.rankStr === '2';
+        const targetIsChop = GameState.lastMoveWasChop && previousCombo && ['tuquy', '3thong', '4thong'].includes(previousCombo.type);
+        if (previousPlayerId && canChop && (targetIsTwo || targetIsChop)) {
+            const units = targetIsTwo ? previousCards.length : 1;
+            GameState.chopEvents.push({ roundId: crypto.randomUUID(), chopperId: player.netId, targetId: previousPlayerId, units, settled: false });
         }
+        GameState.lastMoveWasChop = Boolean(previousPlayerId && canChop && (targetIsTwo || targetIsChop));
         GameState.lastPlayedCards = cards;
         GameState.lastPlayerId = player.netId;
         cards.forEach(c => GameState.playedCardsHistory.add(c.value));

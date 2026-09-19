@@ -216,6 +216,9 @@
                 else if (data.type === 'SETTLEMENT_PROPOSED') {
                     WalletGame.receiveProposal(data).catch(error => alert(error.message));
                 }
+                else if (data.type === 'CHOP_SETTLED') {
+                    WalletGame.applyChopBalances(data.balances);
+                }
                 else if (data.type === 'MOVE_REJECTED') {
                     alert(data.msg || 'Bài không hợp lệ!');
                     Game.clearPreMove();

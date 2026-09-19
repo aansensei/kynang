@@ -22,13 +22,13 @@ const Account = {
         Account.updateBalance(user.balance);
     },
 
-    updateBalance: function (balance) {
+    updateBalance: function (balance, publish = true) {
         if (!Account.user) return;
         Account.user.balance = balance;
         document.getElementById('account-balance').innerText = `${Number(balance).toLocaleString('vi-VN')} Xu`;
         document.getElementById('bank-balance-label').innerText = `Số dư: ${Number(balance).toLocaleString('vi-VN')} Xu`;
         document.getElementById('in-game-balance').innerText = `Xu: ${Number(balance).toLocaleString('vi-VN')}`;
-        if (typeof Net !== 'undefined') Net.publishBalance(balance);
+        if (publish && typeof Net !== 'undefined') Net.publishBalance(balance);
     },
 
     showGameMenu: function () {
@@ -203,6 +203,32 @@ const WalletGame = {
         GameState.matchStake = 0;
     },
 
+    settlePendingChops: async function () {
+        const pending = (GameState.chopEvents || []).filter(event => !event.settled);
+        if (!WalletGame.matchId || !Net.isHost || !pending.length) return;
+        const events = pending.map(event => {
+            const chopper = Net.roomPlayers.find(player => player.id === event.chopperId);
+            const target = Net.roomPlayers.find(player => player.id === event.targetId);
+            return { chopperId: chopper?.userId, targetId: target?.userId, units: event.units };
+        }).filter(event => event.chopperId && event.targetId);
+        if (!events.length) return;
+        const data = await Account.request(`/matches/${WalletGame.matchId}/chops`, { method: 'POST', body: JSON.stringify({ roundId: pending[0].roundId, events }) });
+        pending.forEach(event => { event.settled = true; });
+        WalletGame.applyChopBalances(data.balances);
+        Net.broadcast({ type: 'CHOP_SETTLED', balances: data.balances });
+    },
+
+    applyChopBalances: function (balances) {
+        if (!Array.isArray(balances)) return;
+        balances.forEach(entry => {
+            const roomPlayer = Net.roomPlayers.find(player => player.userId === entry.userId);
+            if (roomPlayer) roomPlayer.balance = Number(entry.balance);
+            if (Account.user?.id === entry.userId) Account.updateBalance(Number(entry.balance), false);
+        });
+        Lobby.updateRoomUI();
+        Lobby.updateInGamePlayers();
+    },
+
     proposeFromGame: async function (winner) {
         if (!WalletGame.matchId || !Net.isHost) return;
         const humans = GameState.players.filter(player => player.type !== 'bot');
@@ -217,12 +243,8 @@ const WalletGame = {
         });
         const finalCard = GameState.lastPlayedCards[0];
         const dut3 = !GameState.isFirstGameEver && GameState.lastPlayedCards.length === 1 && finalCard?.value === 0;
-        const chops = (GameState.chopEvents || []).map(event => {
-            const chopper = Net.roomPlayers.find(player => player.id === event.chopperId);
-            const target = Net.roomPlayers.find(player => player.id === event.targetId);
-            return { chopperId: chopper?.userId, targetId: target?.userId, twos: event.twos };
-        }).filter(event => event.chopperId && event.targetId);
-        const result = await Account.request(`/matches/${WalletGame.matchId}/propose`, { method: 'POST', body: JSON.stringify({ ranks, dut3, chops }) });
+        await WalletGame.settlePendingChops();
+        const result = await Account.request(`/matches/${WalletGame.matchId}/propose`, { method: 'POST', body: JSON.stringify({ ranks, dut3 }) });
         Net.broadcast({ type: 'SETTLEMENT_PROPOSED', matchId: WalletGame.matchId, payouts: result.payouts, dut3: result.dut3 });
         await WalletGame.confirm(result.payouts, result.dut3);
     },

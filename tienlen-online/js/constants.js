@@ -48,7 +48,8 @@ const GameState = {
     currentHintIndex: 0,
     matchId: null,
     matchStake: 0,
-    chopEvents: []
+    chopEvents: [],
+    lastMoveWasChop: false
 };
 
 class Card {
