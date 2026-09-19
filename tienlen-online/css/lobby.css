@@ -52,7 +52,102 @@
         .player-item {
             padding: 5px;
             border-bottom: 1px solid rgba(255,255,255,0.1);
-        }@media screen and (max-height: 450px) {
+            display: flex;
+            justify-content: space-between;
+            gap: 8px;
+        }
+        .player-item strong {
+            color: #fff59d;
+            white-space: nowrap;
+        }
+        .account-status {
+            min-height: 20px;
+            margin-top: 12px;
+            color: #fff59d;
+            font-size: 13px;
+        }
+        .account-note {
+            margin: 14px 0 0;
+            color: rgba(255,255,255,0.75);
+            font-size: 12px;
+            line-height: 1.4;
+        }
+        .account-summary {
+            display: grid;
+            grid-template-columns: 1fr auto;
+            gap: 6px 10px;
+            margin: 15px 0;
+            padding: 10px;
+            text-align: left;
+            border-radius: 8px;
+            background: rgba(0,0,0,0.28);
+        }
+        .account-summary strong {
+            color: #fff59d;
+            text-align: right;
+        }
+        .account-summary button {
+            min-height: 36px;
+            padding: 6px 8px;
+            font-size: 12px;
+        }
+        .bank-modal {
+            position: fixed;
+            inset: 0;
+            z-index: 2000;
+            align-items: center;
+            justify-content: center;
+            padding: 12px;
+            box-sizing: border-box;
+            background: rgba(4, 8, 26, 0.72);
+        }
+        .bank-box {
+            max-height: calc(100dvh - 24px);
+            overflow-y: auto;
+        }
+        .bank-balance {
+            margin: 10px 0;
+            color: #fff59d;
+            font-size: 20px;
+            font-weight: bold;
+        }
+        .quiz-area {
+            padding: 12px;
+            border-radius: 8px;
+            background: rgba(0,0,0,0.27);
+        }
+        .quiz-area h3 { margin: 0 0 8px; }
+        .quiz-area p { min-height: 42px; margin: 8px 0; font-size: 14px; }
+        .quiz-levels {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 7px;
+        }
+        .quiz-levels button { min-height: 38px; padding: 6px; font-size: 12px; }
+        .wallet-history {
+            margin-top: 14px;
+            max-height: 180px;
+            overflow-y: auto;
+            text-align: left;
+            border-radius: 8px;
+            background: rgba(0,0,0,0.22);
+        }
+        .wallet-entry {
+            display: grid;
+            grid-template-columns: 1fr auto;
+            gap: 3px 8px;
+            padding: 8px;
+            border-bottom: 1px solid rgba(255,255,255,0.12);
+            font-size: 12px;
+        }
+        .wallet-entry small { grid-column: 1 / -1; color: rgba(255,255,255,0.65); }
+        .wallet-in { color: #b9f6ca; }
+        .wallet-out { color: #ff8a80; }
+        .wallet-empty { padding: 12px; color: rgba(255,255,255,0.75); }
+        .stake-label { display: block; margin: 12px 0 5px; text-align: left; font-weight: bold; }
+        .stake-select { width: 100%; box-sizing: border-box; color: #1a237e; background: #fff; }
+        .stake-note { margin: 7px 0; font-size: 12px; color: rgba(255,255,255,0.8); }
+        @media screen and (max-height: 450px) {
     .lobby-box {
         padding: 15px;
         width: 450px;

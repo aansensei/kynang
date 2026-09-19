@@ -45,7 +45,10 @@ const GameState = {
     lastWinnerIndex: -1,
     playedCardsHistory: new Set(),
     passHistory: {},
-    currentHintIndex: 0
+    currentHintIndex: 0,
+    matchId: null,
+    matchStake: 0,
+    chopEvents: []
 };
 
 class Card {

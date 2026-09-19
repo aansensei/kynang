@@ -81,6 +81,7 @@ const Game = {
         GameState.currentHintIndex = 0;
         GameState.passHistory = {};
         GameState.lastMoveEffect = null;
+        GameState.chopEvents = [];
         GameState.preMoveCardValues.clear();
 
         // Send state to clients before dealing
@@ -373,6 +374,13 @@ const Game = {
 
     executeMove: function (player, cards, indices) {
         if (player.id === 'user') Game.clearPreMove();
+        const previousCards = GameState.lastPlayedCards;
+        const previousPlayerId = GameState.lastPlayerId;
+        const combo = Logic.analyzeCombo(cards);
+        const choppedTwos = previousCards.filter(card => card.rank === '2').length;
+        if (choppedTwos && previousPlayerId && ['tuquy', '3thong', '4thong'].includes(combo?.type)) {
+            GameState.chopEvents.push({ chopperId: player.netId, targetId: previousPlayerId, twos: choppedTwos });
+        }
         GameState.lastPlayedCards = cards;
         GameState.lastPlayerId = player.netId;
         cards.forEach(c => GameState.playedCardsHistory.add(c.value));
@@ -419,8 +427,9 @@ const Game = {
 
         setTimeout(() => {
             alert(msg);
-            if (Net.isHost) {
-                // Tự động qua ván mới nếu host (ít nhất 1 người thật) vẫn còn trong game
+            if (GameState.matchId && Net.isHost) {
+                WalletGame.proposeFromGame(winner).catch(error => alert(error.message));
+            } else if (Net.isHost) {
                 Game.startNextGame();
             }
         }, 200);

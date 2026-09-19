@@ -4,7 +4,9 @@
                 GameState.players.forEach(p => {
                     // Update name dynamically
                     const nameEl = document.getElementById(p.id === 'user' ? 'name-user' : `name-${p.id}`);
-                    if (nameEl) nameEl.innerText = p.name;
+                    const roomPlayer = Net.roomPlayers.find(player => player.id === p.netId);
+                    const wallet = roomPlayer && !roomPlayer.isBot ? ` · ${Number(roomPlayer.balance || 0).toLocaleString('vi-VN')} Xu` : '';
+                    if (nameEl) nameEl.innerText = `${p.name}${wallet}`;
                     
                     if (p.id === 'user') {
                         const h = document.getElementById('hand-user');

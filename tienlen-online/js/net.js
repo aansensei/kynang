@@ -123,7 +123,7 @@
 
                     Net.conn = Net.peer.connect(Net.getHostPeerId(roomId), { reliable: true });
                     Net.conn.on('open', function() {
-                        Net.conn.send({ type: 'JOIN', name: name, id: Net.myId });
+                        Net.conn.send({ type: 'JOIN', name: name, id: Net.myId, userId: Account.user?.id || null, balance: Account.user?.balance || 0 });
                         finish(resolve);
                     });
                     Net.conn.on('data', function(data) {
@@ -158,7 +158,14 @@
                         return;
                     }
                     Net.connections.push(conn);
-                    Net.roomPlayers.push({ id: data.id, name: data.name, isHost: false, isBot: false });
+                    Net.roomPlayers.push({ id: data.id, name: data.name, userId: data.userId, balance: Number(data.balance) || 0, isHost: false, isBot: false });
+                    Lobby.updateRoomUI();
+                    Net.broadcast({ type: 'ROOM_UPDATE', players: Net.roomPlayers });
+                }
+                else if (data.type === 'BALANCE_UPDATE') {
+                    const player = Net.roomPlayers.find(player => player.id === data.id);
+                    if (!player) return;
+                    player.balance = Number(data.balance) || 0;
                     Lobby.updateRoomUI();
                     Net.broadcast({ type: 'ROOM_UPDATE', players: Net.roomPlayers });
                 }
@@ -200,6 +207,15 @@
                     document.getElementById('lobby').style.display = 'none';
                     Net.syncState(data.state);
                 }
+                else if (data.type === 'MATCH_STARTED') {
+                    WalletGame.matchId = data.matchId;
+                    WalletGame.stake = data.stake;
+                    GameState.matchId = data.matchId;
+                    GameState.matchStake = data.stake;
+                }
+                else if (data.type === 'SETTLEMENT_PROPOSED') {
+                    WalletGame.receiveProposal(data).catch(error => alert(error.message));
+                }
                 else if (data.type === 'MOVE_REJECTED') {
                     alert(data.msg || 'Bài không hợp lệ!');
                     Game.clearPreMove();
@@ -210,6 +226,20 @@
             broadcast: function(data) {
                 Net.connections = Net.connections.filter(conn => conn.open);
                 Net.connections.forEach(conn => conn.send(data));
+            },
+
+            publishBalance: function(balance) {
+                if (!Net.myId) return;
+                if (Net.isHost) {
+                    const player = Net.roomPlayers.find(player => player.id === Net.myId);
+                    if (player) {
+                        player.balance = balance;
+                        Lobby.updateRoomUI();
+                        Net.broadcast({ type: 'ROOM_UPDATE', players: Net.roomPlayers });
+                    }
+                    return;
+                }
+                if (Net.conn?.open) Net.conn.send({ type: 'BALANCE_UPDATE', id: Net.myId, balance });
             },
 
             broadcastState: function() {
@@ -244,7 +274,10 @@
                     isFirstGameEver: GameState.isFirstGameEver,
                     openingCardValue: GameState.openingCardValue,
                     lastMoveEffect: GameState.lastMoveEffect,
-                    lastMoveEffectId: GameState.lastMoveEffectId
+                    lastMoveEffectId: GameState.lastMoveEffectId,
+                    matchId: GameState.matchId,
+                    matchStake: GameState.matchStake,
+                    chopEvents: GameState.chopEvents
                 };
             },
 
@@ -304,6 +337,9 @@
                 GameState.openingCardValue = state.openingCardValue;
                 GameState.lastMoveEffect = state.lastMoveEffect;
                 GameState.lastMoveEffectId = state.lastMoveEffectId || 0;
+                GameState.matchId = state.matchId || null;
+                GameState.matchStake = state.matchStake || 0;
+                GameState.chopEvents = state.chopEvents || [];
 
                 // Sync UI
                 document.getElementById('player-user').style.display = 'flex';
@@ -333,6 +369,7 @@
                 inp.value = inp.value.replace(/\D/g, '').slice(0, 6);
             },
             createRoom: function() {
+                if (!Account.requireLogin()) return;
                 const name = document.getElementById('player-name').value || 'Host';
                 Presence.setName(name);
                 const createButton = document.querySelector('#lobby-menu .primary');
@@ -347,7 +384,7 @@
                     document.getElementById('btn-start-game').style.display = 'block';
                     document.getElementById('btn-add-bot').style.display = 'block';
                     document.getElementById('wait-msg').style.display = 'none';
-                    Net.roomPlayers.push({ id: peerId, name: name, isHost: true });
+                    Net.roomPlayers.push({ id: peerId, name: name, userId: Account.user.id, balance: Account.user.balance, isHost: true });
                     Lobby.updateRoomUI();
                 }).catch(err => {
                     Net.destroyPeer();
@@ -369,6 +406,7 @@
                 document.getElementById('join-status').innerText = message;
             },
             joinRoom: function() {
+                if (!Account.requireLogin()) return;
                 const id = document.getElementById('room-id-input').value;
                 const name = document.getElementById('player-name').value || 'Player';
                 Presence.setName(name);
@@ -408,14 +446,15 @@
                 const list = document.getElementById('room-players');
                 list.innerHTML = '';
                 Net.roomPlayers.forEach((p, i) => {
-                    list.innerHTML += `<div class="player-item">${i+1}. ${p.name} ${p.isHost ? '(Host)' : ''}</div>`;
+                    const wallet = p.isBot ? 'Luyện tập' : `${Number(p.balance || 0).toLocaleString('vi-VN')} Xu`;
+                    list.innerHTML += `<div class="player-item"><span>${i+1}. ${p.name} ${p.isHost ? '(Host)' : ''}</span><strong>${wallet}</strong></div>`;
                 });
                 Lobby.updateInGamePlayers();
             },
             updateInGamePlayers: function() {
                 const label = document.getElementById('in-game-players');
                 if (!label) return;
-                const players = Net.roomPlayers.map(player => player.name);
+                const players = Net.roomPlayers.map(player => player.isBot ? `${player.name} (luyện tập)` : `${player.name}: ${Number(player.balance || 0).toLocaleString('vi-VN')} Xu`);
                 label.innerText = players.length ? `Đang chơi: ${players.join(', ')}` : '';
             },
             updateReconnectButton: function() {
@@ -464,11 +503,30 @@
                 Lobby.updateRoomUI();
                 Net.broadcast({ type: 'ROOM_UPDATE', players: Net.roomPlayers });
             },
-            startGame: function() {
+            startGame: async function() {
                 if (Net.isHost && Net.roomPlayers.length === 1) {
                     while (Net.roomPlayers.length < 4) Lobby.addBot();
                 }
-                if (Net.isHost) Presence.send('game_started', Net.roomId);
+                if (!Net.isHost) return;
+                const hasBot = Net.roomPlayers.some(player => player.isBot);
+                const startButton = document.getElementById('btn-start-game');
+                try {
+                    if (!hasBot) {
+                        startButton.disabled = true;
+                        document.getElementById('wait-msg').style.display = 'block';
+                        document.getElementById('wait-msg').innerText = 'Đang kiểm tra Xu của người chơi...';
+                        const match = await WalletGame.createForRoom();
+                        Net.broadcast({ type: 'MATCH_STARTED', matchId: match.id, stake: match.stake });
+                    } else {
+                        WalletGame.clear();
+                    }
+                } catch (error) {
+                    startButton.disabled = false;
+                    document.getElementById('wait-msg').style.display = 'block';
+                    document.getElementById('wait-msg').innerText = error.message;
+                    return;
+                }
+                Presence.send('game_started', document.getElementById('display-room-id').innerText);
                 document.getElementById('lobby').style.display = 'none';
                 Game.initGame();
             },

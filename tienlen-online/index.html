@@ -10,17 +10,34 @@
     
     <script src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js"></script>
     
-    <link rel="stylesheet" href="css/style.css?v=lobby-beach-v1">
-    <link rel="stylesheet" href="css/lobby.css?v=lobby-beach-v1">
+    <link rel="stylesheet" href="css/style.css?v=wallet-v1">
+    <link rel="stylesheet" href="css/lobby.css?v=wallet-v1">
 </head>
 
 <body>
 
     <div id="lobby">
-        <div class="lobby-box" id="lobby-menu">
+        <div class="lobby-box" id="account-auth">
+            <h2 id="account-title">Đăng Nhập</h2>
+            <input id="account-username" type="text" placeholder="Tên đăng nhập" maxlength="20" autocomplete="username" onkeydown="if(event.key === 'Enter') Account.submit()">
+            <input id="account-password" type="password" placeholder="Mật khẩu" minlength="6" maxlength="128" autocomplete="current-password" onkeydown="if(event.key === 'Enter') Account.submit()">
+            <input id="account-mode" type="hidden" value="login">
+            <button id="account-submit" class="primary" onclick="Account.submit()" style="width:100%; margin-top:10px;">Đăng nhập</button>
+            <button id="account-switch" onclick="Account.switchMode(document.getElementById('account-mode').value === 'login' ? 'register' : 'login')" style="width:100%; margin-top:15px; background:#5c6bc0; color:white; border:none;">Chưa có tài khoản? Tạo ngay</button>
+            <div id="account-status" class="account-status" aria-live="polite"></div>
+            <p class="account-note">Dự án cá nhân, Xu chỉ là tiền giả lập trong game.</p>
+        </div>
+
+        <div class="lobby-box" id="lobby-menu" style="display:none;">
             <h2>Tiến Lên Miền Nam</h2>
+            <div class="account-summary">
+                <span id="account-name"></span>
+                <strong id="account-balance">0 Xu</strong>
+                <button onclick="Account.showBank()">MoxumxueBank</button>
+                <button onclick="Account.logout()">Đăng xuất</button>
+            </div>
             <div style="margin: 20px 0;">
-                <input type="text" id="player-name" placeholder="Nhập tên của bạn..." maxlength="12">
+                <input type="text" id="player-name" placeholder="Nhập tên của bạn..." maxlength="12" readonly>
             </div>
             <button class="primary" onclick="Lobby.createRoom()" style="width:100%;">Tạo Phòng Mới</button>
             <button class="primary" onclick="Lobby.showJoin()" style="width:100%; margin-top: 15px; background: #f57c00; color: white;">Vào Phòng</button>
@@ -56,6 +73,15 @@
                 ...
             </div>
             <p style="font-size: 12px; margin-top:5px;">Bấm vào mã để sao chép. Gửi mã này cho bạn bè!</p>
+            <label class="stake-label" for="stake-select">Bàn Xu</label>
+            <select id="stake-select" class="stake-select">
+                <option value="5000">5.000 Xu</option>
+                <option value="10000">10.000 Xu</option>
+                <option value="25000">25.000 Xu</option>
+                <option value="50000">50.000 Xu</option>
+                <option value="100000">100.000 Xu</option>
+            </select>
+            <p class="stake-note">Bàn Xu chỉ áp dụng khi toàn bộ người chơi là người thật. Có bot là luyện tập miễn phí.</p>
             <div class="player-list" id="room-players">
                 <!-- Players will be listed here -->
             </div>
@@ -65,10 +91,32 @@
         </div>
     </div>
 
+    <div id="bank-modal" class="bank-modal" style="display:none;">
+        <div class="lobby-box bank-box">
+            <h2>MoxumxueBank</h2>
+            <div class="bank-balance" id="bank-balance-label">Xu của bạn</div>
+            <div id="quiz-area" class="quiz-area">
+                <h3>Free Money</h3>
+                <p id="quiz-question">Chọn độ khó để nhận câu hỏi.</p>
+                <div class="quiz-levels">
+                    <button onclick="Account.getQuiz('easy')">Dễ +10.000</button>
+                    <button onclick="Account.getQuiz('normal')">Vừa +25.000</button>
+                    <button onclick="Account.getQuiz('hard')">Khó +50.000</button>
+                    <button onclick="Account.getQuiz('expert')">Thử thách +100.000</button>
+                </div>
+                <input id="quiz-answer" type="number" inputmode="numeric" placeholder="Đáp án" style="display:none;">
+                <button id="quiz-submit" class="primary" onclick="Account.answerQuiz()" style="display:none; margin-top:8px;">Nhận Xu</button>
+            </div>
+            <div id="wallet-history" class="wallet-history"></div>
+            <button onclick="Account.closeBank()" style="width:100%; margin-top:15px;">Đóng</button>
+        </div>
+    </div>
+
     <div id="top-bar">
         <div style="display:flex; align-items:center; gap:15px;">
             <span id="in-game-room-id" style="font-weight:bold; color:#ffeb3b;">Phòng: Offline</span>
             <span id="in-game-players" style="font-size:12px; color:#d7f5d9;"></span>
+            <span id="in-game-balance" style="font-size:12px; color:#fff59d;"></span>
             <button onclick="location.reload()" class="action-btn" style="width:auto;">Thoát</button>
         </div>
     </div>
@@ -142,14 +190,15 @@
 
     
 
-    <script src="js/constants.js"></script>
-    <script src="js/config.js"></script>
-    <script src="js/tracker.js"></script>
-    <script src="js/logic.js"></script>
-    <script src="js/ai.js"></script>
-    <script src="js/ui.js"></script>
-    <script src="js/net.js"></script>
-    <script src="js/game.js"></script>
+    <script src="js/constants.js?v=wallet-v1"></script>
+    <script src="js/config.js?v=wallet-v1"></script>
+    <script src="js/account.js?v=wallet-v1"></script>
+    <script src="js/tracker.js?v=wallet-v1"></script>
+    <script src="js/logic.js?v=wallet-v1"></script>
+    <script src="js/ai.js?v=wallet-v1"></script>
+    <script src="js/ui.js?v=wallet-v1"></script>
+    <script src="js/net.js?v=wallet-v1"></script>
+    <script src="js/game.js?v=wallet-v1"></script>
     
 </body>
 
