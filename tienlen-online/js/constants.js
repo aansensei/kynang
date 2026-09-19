@@ -42,7 +42,6 @@ const GameState = {
     lastMoveEffect: null,
     lastMoveEffectId: 0,
     preMoveCardValues: new Set(),
-    preMoveSent: false,
     lastWinnerIndex: -1,
     playedCardsHistory: new Set(),
     passHistory: {},

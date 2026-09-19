@@ -81,7 +81,6 @@
                     if (allSelected) GameState.preMoveCardValues.delete(card.value);
                     else GameState.preMoveCardValues.add(card.value);
                 });
-                GameState.preMoveSent = false;
                 UI.renderHands();
             },
 
@@ -90,7 +89,7 @@
                 if (!status) return;
                 const count = GameState.preMoveCardValues.size;
                 status.classList.toggle('ready', count > 0);
-                status.innerText = count ? `Đã chọn sẵn ${count} lá. Đến lượt sẽ tự đánh nếu hợp lệ.` : 'Bạn có thể chọn sẵn bài trước lượt.';
+                status.innerText = count ? `Đã chọn sẵn ${count} lá. Đến lượt không cần chọn lại.` : 'Bạn có thể chọn sẵn bài trước lượt.';
             },
 
             showStartOverlay: function () {

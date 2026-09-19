@@ -316,7 +316,6 @@
                 Lobby.updateInGamePlayers();
                 if (shouldShowEffect && GameState.lastMoveEffect) UI.showSpecialEffect(GameState.lastMoveEffect);
                 Game.updateTurnUI();
-                Game.tryPlayPreMove();
             }
         };
 

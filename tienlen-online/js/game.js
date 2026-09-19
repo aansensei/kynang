@@ -82,7 +82,6 @@ const Game = {
         GameState.passHistory = {};
         GameState.lastMoveEffect = null;
         GameState.preMoveCardValues.clear();
-        GameState.preMoveSent = false;
 
         // Send state to clients before dealing
         Net.broadcastState();
@@ -166,13 +165,11 @@ const Game = {
     togglePreMoveCard: function (value) {
         if (GameState.preMoveCardValues.has(value)) GameState.preMoveCardValues.delete(value);
         else GameState.preMoveCardValues.add(value);
-        GameState.preMoveSent = false;
         UI.renderHands();
     },
 
     clearPreMove: function () {
         GameState.preMoveCardValues.clear();
-        GameState.preMoveSent = false;
         UI.updatePreMoveStatus();
     },
 
@@ -184,24 +181,6 @@ const Game = {
             return selected;
         }, []);
         return { user, indices, cards: indices.map(index => user.hand[index]) };
-    },
-
-    tryPlayPreMove: function () {
-        if (!GameState.isGameActive || GameState.preMoveSent) return false;
-        const move = Game.getPreMove();
-        if (!move.user || GameState.players[GameState.currentPlayerIndex] !== move.user || move.user.skipped || move.cards.length === 0) return false;
-        const isFirstTurn = GameState.lastPlayedCards.length === 0 && GameState.playedCardsHistory.size === 0;
-        if (!Logic.checkMove(move.cards, GameState.isFirstGameEver, isFirstTurn)) return false;
-
-        GameState.preMoveSent = true;
-        if (!Net.isHost && Net.conn) {
-            Net.conn.send({ type: 'PLAY_CARD', id: Net.myId, indices: move.indices });
-            return true;
-        }
-
-        Game.clearPreMove();
-        Game.executeMove(move.user, move.cards, move.indices);
-        return true;
     },
 
     updateTurnUI: function() {
@@ -234,7 +213,6 @@ const Game = {
         }
 
         Game.updateTurnUI();
-        if (Game.tryPlayPreMove()) return;
         Net.broadcastState();
 
         let t = 30; // 30s as requested
@@ -285,7 +263,6 @@ const Game = {
         if (move.cards.length === 0) return alert("Chọn bài!");
         
         if (!Net.isHost && Net.conn) {
-            GameState.preMoveSent = true;
             Net.conn.send({ type: 'PLAY_CARD', id: Net.myId, indices: move.indices });
             return;
         }
