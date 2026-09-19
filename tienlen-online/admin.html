@@ -40,7 +40,7 @@
             </div>
             <div class="card">
                 <h2>Người chơi gần đây</h2>
-                <table><thead><tr><th>Tên</th><th>Trạng thái</th><th>Phòng</th><th>Lần cuối hoạt động</th></tr></thead><tbody id="visitors"></tbody></table>
+                <table><thead><tr><th>Tên</th><th>Thiết bị</th><th>Trạng thái</th><th>Phòng</th><th>Lần cuối hoạt động</th></tr></thead><tbody id="visitors"></tbody></table>
             </div>
             <div class="card">
                 <h2>Hoạt động gần đây</h2>
@@ -54,6 +54,7 @@
             token: sessionStorage.getItem('tlmn_admin_token'),
             api: TienLenConfig.presenceApiUrl,
             formatTime: value => value ? new Date(value).toLocaleString('vi-VN') : 'Chưa có',
+            deviceCode: value => value ? value.replaceAll('-', '').slice(0, 8).toUpperCase() : 'Không rõ',
             escape: value => String(value || '').replace(/[&<>'"]/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', "'":'&#39;', '"':'&quot;' })[char]),
             request: async function (path) {
                 const response = await fetch(`${this.api}${path}`, { headers: { Authorization: `Bearer ${this.token}` } });
@@ -80,7 +81,7 @@
                     document.getElementById('online-count').innerText = stats.onlineCount;
                     document.getElementById('visit-count').innerText = stats.visitCount;
                     document.getElementById('visitor-count').innerText = stats.visitorCount;
-                    document.getElementById('visitors').innerHTML = visitors.map(player => `<tr><td>${this.escape(player.name)}</td><td class="${player.online ? 'online' : 'offline'}">${player.online ? 'Online' : 'Offline'}</td><td>${this.escape(player.roomId || 'Không ở phòng')}</td><td>${this.formatTime(player.lastSeen)}</td></tr>`).join('');
+                    document.getElementById('visitors').innerHTML = visitors.map(player => `<tr><td>${this.escape(player.name)}</td><td>${this.deviceCode(player.deviceId)}</td><td class="${player.online ? 'online' : 'offline'}">${player.online ? 'Online' : 'Offline'}</td><td>${this.escape(player.roomId || 'Không ở phòng')}</td><td>${this.formatTime(player.lastSeen)}</td></tr>`).join('');
                     document.getElementById('events').innerHTML = events.map(event => `<tr><td>${this.formatTime(event.occurredAt)}</td><td>${this.escape(event.name)}</td><td>${this.escape(event.action)}</td><td>${this.escape(event.roomId || '')}</td></tr>`).join('');
                 } catch (error) {
                     sessionStorage.removeItem('tlmn_admin_token');

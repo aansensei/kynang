@@ -121,10 +121,10 @@ async function handleAdmin(request, env, path) {
         return json(request, { onlineCount: online.results[0].count, visitCount: visits.results[0].count, visitorCount: visitors.results[0].count });
     }
     if (path === '/admin/visitors') {
-        const result = await env.GAME_DB.prepare('SELECT player_name AS name, last_seen AS lastSeen, current_room AS roomId, closed_at IS NULL AND last_seen >= ? AS online FROM game_sessions ORDER BY last_seen DESC LIMIT 100').bind(onlineAfter).all();
+        const result = await env.GAME_DB.prepare('SELECT session_id AS deviceId, player_name AS name, last_seen AS lastSeen, current_room AS roomId, closed_at IS NULL AND last_seen >= ? AS online FROM game_sessions ORDER BY last_seen DESC LIMIT 100').bind(onlineAfter).all();
         return json(request, result.results);
     }
-    const result = await env.GAME_DB.prepare('SELECT player_name AS name, action, room_id AS roomId, occurred_at AS occurredAt FROM game_events ORDER BY occurred_at DESC LIMIT 100').all();
+    const result = await env.GAME_DB.prepare('SELECT session_id AS deviceId, player_name AS name, action, room_id AS roomId, occurred_at AS occurredAt FROM game_events ORDER BY occurred_at DESC LIMIT 100').all();
     return json(request, result.results.map(event => ({ ...event, action: eventLabels[event.action] || event.action })));
 }
 
