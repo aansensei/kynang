@@ -37,7 +37,14 @@
                         document.getElementById(`count-${p.id}`).innerText = `${p.hand.length} lá`;
                         const h = document.getElementById(`hand-${p.id}`);
                         h.innerHTML = '';
-                        for (let i = 0; i < Math.min(p.hand.length, 13); i++) {
+                        if (GameState.showdown) {
+                            p.hand.forEach(c => {
+                                const div = document.createElement('div');
+                                div.className = `card ${c.isRed ? 'red' : 'black'}`;
+                                div.innerHTML = `<div class="rank">${c.rank}</div><div class="suit">${c.suit}</div>`;
+                                h.appendChild(div);
+                            });
+                        } else for (let i = 0; i < Math.min(p.hand.length, 13); i++) {
                             let div = document.createElement('div');
                             div.className = 'card card-back';
                             div.style.width = '30px'; div.style.height = '45px';
@@ -150,5 +157,21 @@
                 el.innerText = text;
                 document.body.appendChild(el);
                 setTimeout(() => el.remove(), 1500);
+            },
+
+            showGameOver: function (showdown) {
+                const overlay = document.getElementById('game-over-overlay');
+                const winner = GameState.players.find(player => player.netId === showdown.winnerId);
+                document.getElementById('game-over-title').innerText = showdown.reason.includes('Tới Trắng') ? 'Tới Trắng' : 'Kết thúc ván';
+                document.getElementById('game-over-winner').innerText = `${winner?.name || showdown.winnerName} thắng ván này!`;
+                document.getElementById('game-over-reason').innerText = showdown.reason;
+                document.getElementById('game-over-next').style.display = Net.isHost && !GameState.matchId ? 'block' : 'none';
+                overlay.style.display = 'flex';
+            },
+
+            startNextGame: function () {
+                if (!Net.isHost) return;
+                document.getElementById('game-over-overlay').style.display = 'none';
+                Game.startNextGame();
             }
         };

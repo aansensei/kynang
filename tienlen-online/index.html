@@ -10,7 +10,7 @@
     
     <script src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js"></script>
     
-    <link rel="stylesheet" href="css/style.css?v=wallet-v1">
+    <link rel="stylesheet" href="css/style.css?v=wallet-v2">
     <link rel="stylesheet" href="css/lobby.css?v=wallet-v1">
 </head>
 
@@ -87,6 +87,7 @@
             </div>
             <button class="primary" id="btn-start-game" onclick="Lobby.startGame()" style="width:100%; margin-top:15px; display:none;">Bắt Đầu Game</button>
             <button id="btn-add-bot" onclick="Lobby.addBot()" style="width:100%; margin-top:10px; display:none; background:#2196f3; color:white; border:none;">+ Thêm Máy (Bot)</button>
+            <button onclick="Lobby.leaveRoom()" style="width:100%; margin-top:10px; background:#607d8b; color:white; border:none;">Rời Phòng</button>
             <div id="wait-msg" style="margin-top: 15px; font-size:14px;">Đang chờ chủ phòng bắt đầu...</div>
         </div>
     </div>
@@ -117,7 +118,7 @@
             <span id="in-game-room-id" style="font-weight:bold; color:#ffeb3b;">Phòng: Offline</span>
             <span id="in-game-players" style="font-size:12px; color:#d7f5d9;"></span>
             <span id="in-game-balance" style="font-size:12px; color:#fff59d;"></span>
-            <button onclick="location.reload()" class="action-btn" style="width:auto;">Thoát</button>
+            <button onclick="Lobby.leaveRoom()" class="action-btn" style="width:auto;">Về sảnh</button>
         </div>
     </div>
 
@@ -188,17 +189,29 @@
         <button onclick="UI.closeOverlay()" id="overlay-btn" class="primary" style="display:none;">Vào Game</button>
     </div>
 
+    <div id="game-over-overlay" class="game-over-overlay" style="display:none;">
+        <div class="game-over-card">
+            <div class="game-over-crown">👑</div>
+            <h2 id="game-over-title">Kết thúc ván</h2>
+            <p id="game-over-winner"></p>
+            <p id="game-over-reason"></p>
+            <p class="game-over-note">Toàn bộ bài đã được lật để mọi người cùng xem.</p>
+            <button id="game-over-next" class="primary" onclick="UI.startNextGame()" style="display:none;">Ván mới</button>
+            <button onclick="Lobby.leaveRoom()" class="game-over-exit">Về sảnh</button>
+        </div>
+    </div>
+
     
 
-    <script src="js/constants.js?v=wallet-v1"></script>
+    <script src="js/constants.js?v=wallet-v2"></script>
     <script src="js/config.js?v=wallet-v1"></script>
     <script src="js/account.js?v=wallet-v1"></script>
     <script src="js/tracker.js?v=wallet-v1"></script>
     <script src="js/logic.js?v=wallet-v1"></script>
     <script src="js/ai.js?v=wallet-v1"></script>
-    <script src="js/ui.js?v=wallet-v1"></script>
-    <script src="js/net.js?v=wallet-v1"></script>
-    <script src="js/game.js?v=wallet-v1"></script>
+    <script src="js/ui.js?v=wallet-v2"></script>
+    <script src="js/net.js?v=wallet-v2"></script>
+    <script src="js/game.js?v=wallet-v2"></script>
     
 </body>
 

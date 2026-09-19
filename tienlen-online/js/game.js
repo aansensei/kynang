@@ -84,6 +84,8 @@ const Game = {
         GameState.chopEvents = [];
         GameState.lastMoveWasChop = false;
         GameState.preMoveCardValues.clear();
+        GameState.showdown = null;
+        document.getElementById('game-over-overlay').style.display = 'none';
 
         // Send state to clients before dealing
         Net.broadcastState();
@@ -431,22 +433,17 @@ const Game = {
     },
 
     endGame: function (winner, msg) {
+        if (GameState.showdown) return true;
         GameState.isGameActive = false;
         clearInterval(GameState.turnTimer);
+        GameState.lastWinnerIndex = GameState.players.findIndex(p => p.netId === winner.netId);
+        GameState.showdown = { winnerId: winner.netId, winnerName: winner.name, reason: msg };
 
         UI.renderHands();
-        GameState.lastWinnerIndex = GameState.players.findIndex(p => p.netId === winner.netId);
-        
+        UI.showGameOver(GameState.showdown);
         Net.broadcastState();
 
-        setTimeout(() => {
-            alert(msg);
-            if (GameState.matchId && Net.isHost) {
-                WalletGame.proposeFromGame(winner).catch(error => alert(error.message));
-            } else if (Net.isHost) {
-                Game.startNextGame();
-            }
-        }, 200);
+        if (GameState.matchId && Net.isHost) WalletGame.proposeFromGame(winner).catch(error => alert(error.message));
         return true;
     }
 };

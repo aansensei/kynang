@@ -49,7 +49,8 @@ const GameState = {
     matchId: null,
     matchStake: 0,
     chopEvents: [],
-    lastMoveWasChop: false
+    lastMoveWasChop: false,
+    showdown: null
 };
 
 class Card {

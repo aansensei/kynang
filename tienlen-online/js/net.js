@@ -261,7 +261,7 @@
             buildStateForClient: function(clientId) {
                 // Remove sensitive info (other players' hands)
                 let safePlayers = GameState.players.map(p => {
-                    if (p.netId === clientId) {
+                    if (p.netId === clientId || GameState.showdown) {
                         return { ...p }; // Full hand
                     } else {
                         return { ...p, hand: Array(p.hand.length).fill({value: -1}) }; // Hide hand
@@ -280,7 +280,8 @@
                     lastMoveEffectId: GameState.lastMoveEffectId,
                     matchId: GameState.matchId,
                     matchStake: GameState.matchStake,
-                    chopEvents: GameState.chopEvents
+                    chopEvents: GameState.chopEvents,
+                    showdown: GameState.showdown
                 };
             },
 
@@ -343,6 +344,7 @@
                 GameState.matchId = state.matchId || null;
                 GameState.matchStake = state.matchStake || 0;
                 GameState.chopEvents = state.chopEvents || [];
+                GameState.showdown = state.showdown || null;
 
                 // Sync UI
                 document.getElementById('player-user').style.display = 'flex';
@@ -354,6 +356,7 @@
                 UI.renderPlayedCards();
                 Lobby.updateInGamePlayers();
                 if (shouldShowEffect && GameState.lastMoveEffect) UI.showSpecialEffect(GameState.lastMoveEffect);
+                if (GameState.showdown) UI.showGameOver(GameState.showdown);
                 Game.updateTurnUI();
             }
         };
@@ -540,6 +543,27 @@
                     document.getElementById('room-id-input').value = id;
                     Lobby.joinRoom();
                 }
+            },
+            leaveRoom: function() {
+                clearInterval(GameState.turnTimer);
+                Net.destroyPeer();
+                WalletGame.clear();
+                GameState.players = [];
+                GameState.isGameActive = false;
+                GameState.showdown = null;
+                GameState.matchId = null;
+                GameState.matchStake = 0;
+                localStorage.removeItem('tlmn_room');
+                localStorage.removeItem('tlmn_myId');
+                document.getElementById('game-over-overlay').style.display = 'none';
+                document.getElementById('overlay').style.display = 'none';
+                document.getElementById('lobby-room').style.display = 'none';
+                document.getElementById('lobby-join').style.display = 'none';
+                document.getElementById('lobby-menu').style.display = 'block';
+                document.getElementById('lobby').style.display = 'flex';
+                document.getElementById('in-game-room-id').innerText = 'Phòng: Offline';
+                document.getElementById('in-game-players').innerText = '';
+                document.getElementById('btn-reconnect').style.display = 'none';
             }
         };
 
