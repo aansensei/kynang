@@ -20,6 +20,10 @@
         .offline { color: #bdc9bf; }
         #dashboard { display: none; }
         #status { color: #ffcc80; min-height: 20px; }
+        #admin-status { color: #ffeb3b; min-height: 20px; }
+        .accounts { overflow-x: auto; }
+        .accounts input { min-width: 140px; width: 160px; padding: 8px; }
+        .accounts button { padding: 8px 10px; font-size: 14px; }
         @media (max-width: 650px) { body { padding: 14px; } .stats { grid-template-columns: 1fr; } button { margin: 8px 0 0; width: 100%; } th, td { padding: 8px 4px; } }
     </style>
 </head>
@@ -39,6 +43,12 @@
                 <div class="card"><div>Người đã chơi</div><div class="value" id="visitor-count">0</div></div>
             </div>
             <div class="card">
+                <h2>Tài khoản game</h2>
+                <p>Chỉ dùng khi bạn cần giúp bạn bè cấp Xu hoặc quên mật khẩu.</p>
+                <p id="admin-status"></p>
+                <div class="accounts"><table><thead><tr><th>Tên đăng nhập</th><th>Số Xu</th><th>Tạo lúc</th><th>Cấp Xu</th><th>Đặt mật khẩu mới</th></tr></thead><tbody id="accounts"></tbody></table></div>
+            </div>
+            <div class="card">
                 <h2>Người chơi gần đây</h2>
                 <table><thead><tr><th>Tên</th><th>Thiết bị</th><th>Trạng thái</th><th>Phòng</th><th>Lần cuối hoạt động</th></tr></thead><tbody id="visitors"></tbody></table>
             </div>
@@ -56,9 +66,15 @@
             formatTime: value => value ? new Date(value).toLocaleString('vi-VN') : 'Chưa có',
             deviceCode: value => value ? value.replaceAll('-', '').slice(0, 8).toUpperCase() : 'Không rõ',
             escape: value => String(value || '').replace(/[&<>'"]/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', "'":'&#39;', '"':'&quot;' })[char]),
-            request: async function (path) {
-                const response = await fetch(`${this.api}${path}`, { headers: { Authorization: `Bearer ${this.token}` } });
-                if (!response.ok) throw new Error('Không thể tải dữ liệu. Hãy đăng nhập lại.');
+            request: async function (path, options = {}) {
+                const response = await fetch(`${this.api}${path}`, {
+                    ...options,
+                    headers: { Authorization: `Bearer ${this.token}`, ...(options.body ? { 'Content-Type': 'application/json' } : {}) }
+                });
+                if (!response.ok) {
+                    const data = await response.json().catch(() => ({}));
+                    throw new Error(data.error || 'Không thể tải dữ liệu. Hãy đăng nhập lại.');
+                }
                 return response.json();
             },
             login: async function () {
@@ -77,18 +93,42 @@
                 document.getElementById('login').style.display = 'none';
                 document.getElementById('dashboard').style.display = 'block';
                 try {
-                    const [stats, visitors, events] = await Promise.all([this.request('/admin/stats'), this.request('/admin/visitors'), this.request('/admin/events')]);
+                    const [stats, visitors, events, accounts] = await Promise.all([this.request('/admin/stats'), this.request('/admin/visitors'), this.request('/admin/events'), this.request('/admin/accounts')]);
                     document.getElementById('online-count').innerText = stats.onlineCount;
                     document.getElementById('visit-count').innerText = stats.visitCount;
                     document.getElementById('visitor-count').innerText = stats.visitorCount;
                     document.getElementById('visitors').innerHTML = visitors.map(player => `<tr><td>${this.escape(player.name)}</td><td>${this.deviceCode(player.deviceId)}</td><td class="${player.online ? 'online' : 'offline'}">${player.online ? 'Online' : 'Offline'}</td><td>${this.escape(player.roomId || 'Không ở phòng')}</td><td>${this.formatTime(player.lastSeen)}</td></tr>`).join('');
                     document.getElementById('events').innerHTML = events.map(event => `<tr><td>${this.formatTime(event.occurredAt)}</td><td>${this.escape(event.name)}</td><td>${this.escape(event.action)}</td><td>${this.escape(event.roomId || '')}</td></tr>`).join('');
+                    document.getElementById('accounts').innerHTML = accounts.map(account => `<tr><td>${this.escape(account.username)}</td><td>${Number(account.balance).toLocaleString('vi-VN')} Xu</td><td>${this.formatTime(account.createdAt)}</td><td><input id="credit-${account.id}" type="number" min="1" step="1000" placeholder="Số Xu"><button onclick="Admin.credit('${account.id}')">Cấp</button></td><td><input id="password-${account.id}" type="password" minlength="6" placeholder="Từ 6 ký tự"><button onclick="Admin.resetPassword('${account.id}')">Đổi mật khẩu</button></td></tr>`).join('');
                 } catch (error) {
                     sessionStorage.removeItem('tlmn_admin_token');
                     document.getElementById('dashboard').style.display = 'none';
                     document.getElementById('login').style.display = 'block';
                     document.getElementById('status').innerText = error.message;
                 }
+            },
+            credit: async function (userId) {
+                const amount = Number(document.getElementById(`credit-${userId}`).value);
+                if (!Number.isSafeInteger(amount) || amount < 1) return this.setAdminStatus('Nhập số Xu hợp lệ trước.');
+                if (!confirm(`Cấp ${amount.toLocaleString('vi-VN')} Xu cho tài khoản này?`)) return;
+                try {
+                    const result = await this.request(`/admin/accounts/${userId}/credit`, { method: 'POST', body: JSON.stringify({ amount }) });
+                    this.setAdminStatus(`Đã cấp Xu. Số dư mới: ${Number(result.balance).toLocaleString('vi-VN')} Xu.`);
+                    this.showDashboard();
+                } catch (error) { this.setAdminStatus(error.message); }
+            },
+            resetPassword: async function (userId) {
+                const password = document.getElementById(`password-${userId}`).value;
+                if (password.length < 6) return this.setAdminStatus('Mật khẩu mới cần ít nhất 6 ký tự.');
+                if (!confirm('Đặt mật khẩu mới và đăng xuất toàn bộ thiết bị của tài khoản này?')) return;
+                try {
+                    await this.request(`/admin/accounts/${userId}/password`, { method: 'POST', body: JSON.stringify({ password }) });
+                    document.getElementById(`password-${userId}`).value = '';
+                    this.setAdminStatus('Đã đặt mật khẩu mới. Tài khoản đó cần đăng nhập lại.');
+                } catch (error) { this.setAdminStatus(error.message); }
+            },
+            setAdminStatus: function (message) {
+                document.getElementById('admin-status').innerText = message;
             }
         };
         if (Admin.token) Admin.showDashboard();

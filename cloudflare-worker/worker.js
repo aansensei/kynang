@@ -430,8 +430,16 @@ async function handleAdminLogin(request, env) {
     return json(request, { token: await createAdminToken(env.ADMIN_PASSWORD) });
 }
 
+async function requireAdmin(request, env) {
+    if (!isAllowedRequest(request) || !(await isAdmin(request, env.ADMIN_PASSWORD))) {
+        return { error: json(request, { error: 'Không được phép.' }, 401) };
+    }
+    return {};
+}
+
 async function handleAdmin(request, env, path) {
-    if (!isAllowedRequest(request) || !(await isAdmin(request, env.ADMIN_PASSWORD))) return json(request, { error: 'Không được phép.' }, 401);
+    const access = await requireAdmin(request, env);
+    if (access.error) return access.error;
     const onlineAfter = Date.now() - 120000;
     if (path === '/admin/stats') {
         const [online, visits, visitors] = await env.GAME_DB.batch([
@@ -447,6 +455,48 @@ async function handleAdmin(request, env, path) {
     }
     const result = await env.GAME_DB.prepare('SELECT session_id AS deviceId, player_name AS name, action, room_id AS roomId, occurred_at AS occurredAt FROM game_events ORDER BY occurred_at DESC LIMIT 100').all();
     return json(request, result.results.map(event => ({ ...event, action: eventLabels[event.action] || event.action })));
+}
+
+async function handleAdminAccounts(request, env) {
+    const access = await requireAdmin(request, env);
+    if (access.error) return access.error;
+    const result = await env.GAME_DB.prepare('SELECT id, username, balance, created_at AS createdAt FROM users ORDER BY created_at DESC LIMIT 200').all();
+    return json(request, result.results);
+}
+
+async function handleAdminCredit(request, env, userId) {
+    const access = await requireAdmin(request, env);
+    if (access.error) return access.error;
+    const body = await readJson(request);
+    const amount = body?.amount;
+    if (!Number.isSafeInteger(amount) || amount < 1 || amount > 1000000000) return json(request, { error: 'Số Xu phải từ 1 đến 1.000.000.000.' }, 400);
+    const user = await env.GAME_DB.prepare('SELECT id, balance FROM users WHERE id = ?').bind(userId).first();
+    if (!user) return json(request, { error: 'Không tìm thấy tài khoản.' }, 404);
+    const balance = user.balance + amount;
+    const now = Date.now();
+    await env.GAME_DB.batch([
+        env.GAME_DB.prepare('UPDATE users SET balance = ? WHERE id = ?').bind(balance, userId),
+        env.GAME_DB.prepare('INSERT INTO wallet_ledger (id, user_id, amount, balance_after, reason, reference, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+            .bind(crypto.randomUUID(), userId, amount, balance, 'Quản trị cấp Xu', `admin-credit:${crypto.randomUUID()}`, now)
+    ]);
+    return json(request, { ok: true, balance });
+}
+
+async function handleAdminPasswordReset(request, env, userId) {
+    const access = await requireAdmin(request, env);
+    if (access.error) return access.error;
+    const body = await readJson(request);
+    const password = typeof body?.password === 'string' ? body.password : '';
+    if (password.length < 6 || password.length > 128) return json(request, { error: 'Mật khẩu cần từ 6 đến 128 ký tự.' }, 400);
+    const user = await env.GAME_DB.prepare('SELECT id FROM users WHERE id = ?').bind(userId).first();
+    if (!user) return json(request, { error: 'Không tìm thấy tài khoản.' }, 404);
+    const salt = toBase64Url(crypto.getRandomValues(new Uint8Array(16)));
+    const passwordHash = await hashPassword(password, salt);
+    await env.GAME_DB.batch([
+        env.GAME_DB.prepare('UPDATE users SET password_salt = ?, password_hash = ? WHERE id = ?').bind(salt, passwordHash, userId),
+        env.GAME_DB.prepare('DELETE FROM auth_sessions WHERE user_id = ?').bind(userId)
+    ]);
+    return json(request, { ok: true });
 }
 
 export default {
@@ -472,6 +522,13 @@ export default {
         }
         if (url.pathname === '/presence' && request.method === 'POST') return handlePresence(request, env);
         if (url.pathname === '/admin/login' && request.method === 'POST') return handleAdminLogin(request, env);
+        if (url.pathname === '/admin/accounts' && request.method === 'GET') return handleAdminAccounts(request, env);
+        const adminAccountPath = url.pathname.match(/^\/admin\/accounts\/([a-f0-9-]{36})\/(credit|password)$/);
+        if (adminAccountPath && request.method === 'POST') {
+            return adminAccountPath[2] === 'credit'
+                ? handleAdminCredit(request, env, adminAccountPath[1])
+                : handleAdminPasswordReset(request, env, adminAccountPath[1]);
+        }
         if (url.pathname.startsWith('/admin/') && request.method === 'GET') return handleAdmin(request, env, url.pathname);
         return json(request, { error: 'Not found' }, 404);
     }
