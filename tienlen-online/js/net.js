@@ -390,6 +390,7 @@
                 Net.initPeer(false, savedId).then(({ peerId }) => {
                     localStorage.setItem('tlmn_myId', peerId);
                     localStorage.setItem('tlmn_room', id);
+                    Lobby.updateReconnectButton();
                     Net.joinRoom(id, name).then(() => {
                         Presence.send('room_joined', id);
                         document.getElementById('lobby-join').style.display = 'none';
@@ -417,6 +418,13 @@
                 if (!label) return;
                 const players = Net.roomPlayers.map(player => player.name);
                 label.innerText = players.length ? `Đang chơi: ${players.join(', ')}` : '';
+            },
+            updateReconnectButton: function() {
+                const id = localStorage.getItem('tlmn_room');
+                const button = document.getElementById('btn-reconnect');
+                if (!id || !button) return;
+                button.style.display = 'block';
+                button.innerText = `Vào Lại Trận (Phòng ${id})`;
             },
             copyId: function() {
                 const id = document.getElementById('display-room-id').innerText;
@@ -465,16 +473,12 @@
             reconnect: function() {
                 const id = localStorage.getItem('tlmn_room');
                 if (id) {
+                    Lobby.showJoin();
                     document.getElementById('room-id-input').value = id;
                     Lobby.joinRoom();
                 }
             }
         };
 
-        window.onload = function() {
-            if (localStorage.getItem('tlmn_room') && localStorage.getItem('tlmn_myId')) {
-                document.getElementById('btn-reconnect').style.display = 'block';
-                document.getElementById('btn-reconnect').innerText = `Vào Lại Trận (Phòng ${localStorage.getItem('tlmn_room')})`;
-            }
-        };
+        document.addEventListener('DOMContentLoaded', () => Lobby.updateReconnectButton());
 
