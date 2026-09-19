@@ -168,7 +168,7 @@ const Logic = {
 
         if (!tableCombo) {
             moves = [...straights, ...threePairs, ...fourPairs, ...quads, ...triples, ...pairs, ...singles];
-            if (GameState.isFirstGameEver && GameState.playedCardsHistory.size === 0) {
+            if (GameState.openingMovePending) {
                 moves = moves.filter(move => move.some(card => card.value === GameState.openingCardValue));
             }
         } else {

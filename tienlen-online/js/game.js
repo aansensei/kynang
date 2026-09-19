@@ -46,6 +46,7 @@ const Game = {
         const playerCards = GameState.players.flatMap(player => player.hand);
         const hasThreeSpades = playerCards.some(card => card.value === 0);
         GameState.openingCardValue = hasThreeSpades ? 0 : Math.min(...playerCards.map(card => card.value));
+        GameState.openingMovePending = GameState.isFirstGameEver;
 
         // Add UI seating based on player count
         let len = GameState.players.length;
@@ -196,7 +197,7 @@ const Game = {
             const panel = document.getElementById('control-panel');
             if (p.id === 'user' && !p.skipped) {
                 panel.style.display = 'flex';
-                document.getElementById('btn-pass').disabled = (GameState.lastPlayedCards.length === 0);
+                document.getElementById('btn-pass').disabled = false;
             } else {
                 panel.style.display = 'none';
             }
@@ -230,10 +231,11 @@ const Game = {
                 clearInterval(GameState.turnTimer);
                 if (p.type === 'human') Game.autoPlayUser(); 
                 else if (p.type === 'bot') Game.playBot(p);
-                else {
-                    // Client timed out -> force pass
-                    Game.executePass(p);
-                }
+                else if (GameState.openingMovePending) {
+                    const index = p.hand.findIndex(card => card.value === GameState.openingCardValue);
+                    if (index !== -1) Game.executeMove(p, [p.hand[index]], [index]);
+                    else Game.nextTurn();
+                } else Game.executePass(p);
             }
         }, 1000);
 
@@ -279,14 +281,14 @@ const Game = {
             return;
         }
 
-        const isFirstTurn = GameState.lastPlayedCards.length === 0 && GameState.playedCardsHistory.size === 0;
+        const isFirstTurn = GameState.openingMovePending;
 
         if (Logic.checkMove(move.cards, GameState.isFirstGameEver, isFirstTurn)) {
             Game.clearPreMove();
             Game.executeMove(move.user, move.cards, move.indices);
         } else {
             const openingCard = new Card(Math.floor(GameState.openingCardValue / 4), GameState.openingCardValue % 4);
-            const message = GameState.isFirstGameEver && isFirstTurn
+            const message = GameState.openingMovePending
                 ? `Ván đầu phải đánh ${openingCard.rank}${openingCard.suit}!`
                 : 'Bài không hợp lệ!';
             alert(message);
@@ -322,12 +324,17 @@ const Game = {
         }
         
         const user = GameState.players.find(p => p.id === 'user');
-        if (GameState.lastPlayedCards.length === 0) return;
         Game.executePass(user);
     },
 
     executePass: function(player) {
         if (player.id === 'user') Game.clearPreMove();
+        if (GameState.lastPlayedCards.length === 0) {
+            GameState.openingMovePending = false;
+            UI.showBubble(player.id, "Nhường lượt", "#9e9e9e");
+            Game.nextTurn();
+            return;
+        }
         if (GameState.lastPlayedCards.length > 0) {
             const c = Logic.analyzeCombo(GameState.lastPlayedCards);
             if (c) GameState.passHistory[player.netId] = c.highest;
@@ -342,10 +349,10 @@ const Game = {
     autoPlayUser: function () {
         const user = GameState.players.find(p => p.id === 'user');
         if (GameState.lastPlayedCards.length === 0) {
-            if (GameState.isFirstGameEver && GameState.playedCardsHistory.size === 0) {
-                let idx = user.hand.findIndex(c => c.value === 0);
+            if (GameState.openingMovePending) {
+                let idx = user.hand.findIndex(c => c.value === GameState.openingCardValue);
                 if (idx !== -1) Game.executeMove(user, [user.hand[idx]], [idx]);
-                else Game.executeMove(user, [user.hand[0]], [0]);
+                else Game.nextTurn();
             } else {
                 Game.executeMove(user, [user.hand[0]], [0]);
             }
@@ -358,7 +365,7 @@ const Game = {
         const move = AI.mctsBotLogic(bot, GameState.lastPlayedCards);
         if (move) {
             // The first turn must contain the opening card selected for this game.
-            if (GameState.isFirstGameEver && GameState.lastPlayedCards.length === 0 && GameState.playedCardsHistory.size === 0) {
+            if (GameState.openingMovePending) {
                 if (!move.some(c => c.value === GameState.openingCardValue)) {
                     let idx = bot.hand.findIndex(c => c.value === GameState.openingCardValue);
                     if(idx !== -1) {
@@ -378,9 +385,10 @@ const Game = {
                 }
             });
             Game.executeMove(bot, move, indices);
-        } else {
-            Game.executePass(bot);
-        }
+        } else if (GameState.openingMovePending) {
+            const index = bot.hand.findIndex(card => card.value === GameState.openingCardValue);
+            if (index !== -1) Game.executeMove(bot, [bot.hand[index]], [index]);
+        } else Game.executePass(bot);
     },
 
     executeMove: function (player, cards, indices) {
@@ -397,6 +405,7 @@ const Game = {
             GameState.chopEvents.push({ roundId: crypto.randomUUID(), chopperId: player.netId, targetId: previousPlayerId, units, settled: false });
         }
         GameState.lastMoveWasChop = Boolean(previousPlayerId && canChop && (targetIsTwo || targetIsChop));
+        if (GameState.openingMovePending) GameState.openingMovePending = false;
         GameState.lastPlayedCards = cards;
         GameState.lastPlayerId = player.netId;
         cards.forEach(c => GameState.playedCardsHistory.add(c.value));

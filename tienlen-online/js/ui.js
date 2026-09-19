@@ -108,7 +108,7 @@
                 ov.style.display = 'flex';
                 btn.style.display = 'none';
 
-                let startIdx = 0;
+                let startIdx = GameState.currentPlayerIndex;
                 let reason = "";
 
                 if (GameState.isFirstGameEver) {
@@ -126,9 +126,10 @@
                     }
                 }
 
+                GameState.currentPlayerIndex = startIdx;
+
                 setTimeout(() => {
                     msg.innerHTML = `<b style="color:#ffeb3b; font-size:28px;">${GameState.players[startIdx].name}</b><br><span style="font-size:18px">${reason}</span>`;
-                    GameState.currentPlayerIndex = startIdx;
                     btn.style.display = 'block';
                 }, 800);
             },

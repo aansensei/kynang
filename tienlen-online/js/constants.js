@@ -39,6 +39,7 @@ const GameState = {
     isGameActive: false,
     isFirstGameEver: true,
     openingCardValue: 0,
+    openingMovePending: false,
     lastMoveEffect: null,
     lastMoveEffectId: 0,
     preMoveCardValues: new Set(),

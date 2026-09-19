@@ -174,12 +174,12 @@
                     let player = GameState.players.find(p => p.netId === data.id);
                     if (player && GameState.currentPlayerIndex === GameState.players.indexOf(player)) {
                         let cards = data.indices.map(i => player.hand[i]);
-                        const isFirstTurn = GameState.lastPlayedCards.length === 0 && GameState.playedCardsHistory.size === 0;
+                        const isFirstTurn = GameState.openingMovePending;
                         if (Logic.checkMove(cards, GameState.isFirstGameEver, isFirstTurn)) {
                             Game.executeMove(player, cards, data.indices);
                         } else {
                             const openingCard = new Card(Math.floor(GameState.openingCardValue / 4), GameState.openingCardValue % 4);
-                            const msg = GameState.isFirstGameEver && isFirstTurn
+                            const msg = GameState.openingMovePending
                                 ? `Ván đầu phải đánh ${openingCard.rank}${openingCard.suit}!`
                                 : 'Bài không hợp lệ!';
                             conn.send({ type: 'MOVE_REJECTED', msg: msg });
@@ -276,6 +276,7 @@
                     lastWinnerIndex: GameState.lastWinnerIndex,
                     isFirstGameEver: GameState.isFirstGameEver,
                     openingCardValue: GameState.openingCardValue,
+                    openingMovePending: GameState.openingMovePending,
                     lastMoveEffect: GameState.lastMoveEffect,
                     lastMoveEffectId: GameState.lastMoveEffectId,
                     matchId: GameState.matchId,
@@ -339,6 +340,7 @@
                 GameState.isGameActive = state.isGameActive;
                 GameState.isFirstGameEver = state.isFirstGameEver;
                 GameState.openingCardValue = state.openingCardValue;
+                GameState.openingMovePending = Boolean(state.openingMovePending);
                 GameState.lastMoveEffect = state.lastMoveEffect;
                 GameState.lastMoveEffectId = state.lastMoveEffectId || 0;
                 GameState.matchId = state.matchId || null;
