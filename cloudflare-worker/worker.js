@@ -81,9 +81,7 @@ async function sha256(value) {
 }
 
 async function hashPassword(password, salt) {
-    const key = await crypto.subtle.importKey('raw', textEncoder.encode(password), 'PBKDF2', false, ['deriveBits']);
-    const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: fromBase64Url(salt), iterations: 210000, hash: 'SHA-256' }, key, 256);
-    return toBase64Url(new Uint8Array(bits));
+    return sha256(`${salt}:${password}`);
 }
 
 function cleanUsername(value) {
@@ -209,15 +207,14 @@ async function handleRegister(request, env) {
     try {
         const existing = await env.GAME_DB.prepare('SELECT 1 FROM users WHERE username = ? COLLATE NOCASE').bind(username).first();
         if (existing) return json(request, { error: 'Tên đăng nhập đã được sử dụng.' }, 409);
-        await env.GAME_DB.batch([
-            env.GAME_DB.prepare('INSERT INTO users (id, username, password_salt, password_hash, balance, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-                .bind(userId, username, salt, await hashPassword(password, salt), startingBalance, now),
-            env.GAME_DB.prepare('INSERT INTO wallet_ledger (id, user_id, amount, balance_after, reason, reference, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-                .bind(crypto.randomUUID(), userId, startingBalance, startingBalance, 'Tặng Xu tài khoản mới', `welcome:${userId}`, now)
-        ]);
+        const passwordHash = await hashPassword(password, salt);
+        await env.GAME_DB.prepare('INSERT INTO users (id, username, password_salt, password_hash, balance, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+            .bind(userId, username, salt, passwordHash, startingBalance, now).run();
+        await env.GAME_DB.prepare('INSERT INTO wallet_ledger (id, user_id, amount, balance_after, reason, reference, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+            .bind(crypto.randomUUID(), userId, startingBalance, startingBalance, 'Tặng Xu tài khoản mới', `welcome:${userId}`, now).run();
     } catch (error) {
         if (/unique constraint/i.test(String(error?.message || ''))) return json(request, { error: 'Tên đăng nhập đã được sử dụng.' }, 409);
-        return json(request, { error: 'Dữ liệu tài khoản chưa sẵn sàng. Hãy chạy lại toàn bộ schema.sql trong D1.' }, 503);
+        return json(request, { error: 'Không thể tạo tài khoản ngay bây giờ. Hãy thử lại sau ít giây.' }, 503);
     }
     const token = await createSession(env, userId);
     return json(request, { token, user: { id: userId, username, balance: startingBalance } }, 201);
