@@ -36,7 +36,7 @@ const Game = {
             GameState.players.push({
                 netId: p.id,
                 id: '', 
-                type: p.isHost ? 'human' : 'client', 
+            type: p.isBot ? 'bot' : (p.isHost ? 'human' : 'client'),
                 name: p.name, 
                 hand: hands[i], 
                 skipped: false 
@@ -80,6 +80,7 @@ const Game = {
         GameState.playedCardsHistory = new Set();
         GameState.currentHintIndex = 0;
         GameState.passHistory = {};
+        GameState.lastMoveEffect = null;
 
         // Send state to clients before dealing
         Net.broadcastState();
@@ -332,11 +333,10 @@ const Game = {
         if (!Net.isHost) return;
         const move = AI.mctsBotLogic(bot, GameState.lastPlayedCards);
         if (move) {
-            // Must enforce 3 Spades on first turn
+            // The first turn must contain the opening card selected for this game.
             if (GameState.isFirstGameEver && GameState.lastPlayedCards.length === 0 && GameState.playedCardsHistory.size === 0) {
-                if (!move.some(c => c.value === 0)) {
-                    // Force play 3 spades if bot has it
-                    let idx = bot.hand.findIndex(c => c.value === 0);
+                if (!move.some(c => c.value === GameState.openingCardValue)) {
+                    let idx = bot.hand.findIndex(c => c.value === GameState.openingCardValue);
                     if(idx !== -1) {
                         Game.executeMove(bot, [bot.hand[idx]], [idx]);
                         return;
@@ -367,28 +367,13 @@ const Game = {
         indices.sort((a, b) => b - a);
         indices.forEach(i => player.hand.splice(i, 1));
 
-        const combo = Logic.analyzeCombo(cards);
-        if (combo) {
-            if (combo.type === 'tuquy') UI.showSpecialEffect("TỨ QUÝ!");
-            else if (combo.type === '3thong') UI.showSpecialEffect("3 ĐÔI THÔNG!");
-            else if (combo.type === '4thong') UI.showSpecialEffect("4 ĐÔI THÔNG!");
-            else if (combo.rankStr === '2') UI.showSpecialEffect("HEO!");
-
-            if (['tuquy', '3thong', '4thong'].includes(combo.type) && GameState.lastPlayedCards.length > 0 && GameState.playedCardsHistory.size > cards.length) {
-                UI.showSpecialEffect("CHẶT 🔥");
-            }
-        }
+        const effect = Game.getMoveEffect(cards);
+        GameState.lastMoveEffect = effect;
+        GameState.lastMoveEffectId++;
+        if (effect) UI.showSpecialEffect(effect);
 
         UI.renderHands();
-
-        const t = document.getElementById('played-cards');
-        t.innerHTML = '';
-        cards.forEach(c => {
-            let d = document.createElement('div');
-            d.className = `card ${c.isRed ? 'red' : 'black'}`;
-            d.innerHTML = `<div class="rank">${c.rank}</div><div class="suit">${c.suit}</div>`;
-            t.appendChild(d);
-        });
+        UI.renderPlayedCards();
 
         Net.broadcastState();
 
@@ -397,6 +382,17 @@ const Game = {
             return;
         }
         Game.nextTurn();
+    },
+
+    getMoveEffect: function(cards) {
+        const combo = Logic.analyzeCombo(cards);
+        if (!combo) return null;
+        if (['tuquy', '3thong', '4thong'].includes(combo.type) && GameState.playedCardsHistory.size > cards.length) return 'CHẶT 🔥';
+        if (combo.type === 'tuquy') return 'TỨ QUÝ!';
+        if (combo.type === '3thong') return '3 ĐÔI THÔNG!';
+        if (combo.type === '4thong') return '4 ĐÔI THÔNG!';
+        if (combo.rankStr === '2') return 'HEO!';
+        return null;
     },
 
     endGame: function (winner, msg) {

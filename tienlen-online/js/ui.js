@@ -30,21 +30,11 @@
                         document.getElementById(`count-${p.id}`).innerText = `${p.hand.length} lá`;
                         const h = document.getElementById(`hand-${p.id}`);
                         h.innerHTML = '';
-                        if (!GameState.isGameActive && p.hand.length > 0) {
-                            p.hand.forEach(c => {
-                                let div = document.createElement('div');
-                                div.className = `card ${c.isRed ? 'red' : 'black'}`;
-                                div.style.width = '40px'; div.style.height = '56px';
-                                div.innerHTML = `<div class="rank" style="font-size:14px">${c.rank}</div><div class="suit" style="font-size:18px">${c.suit}</div>`;
-                                h.appendChild(div);
-                            });
-                        } else {
-                            for (let i = 0; i < Math.min(p.hand.length, 13); i++) {
-                                let div = document.createElement('div');
-                                div.className = 'card card-back';
-                                div.style.width = '30px'; div.style.height = '45px';
-                                h.appendChild(div);
-                            }
+                        for (let i = 0; i < Math.min(p.hand.length, 13); i++) {
+                            let div = document.createElement('div');
+                            div.className = 'card card-back';
+                            div.style.width = '30px'; div.style.height = '45px';
+                            h.appendChild(div);
                         }
 
                         // Render Emotion Icon
@@ -54,6 +44,26 @@
                             ico.style.display = 'block';
                         }
                     }
+                });
+            },
+
+            renderPlayedCards: function() {
+                const table = document.getElementById('played-cards');
+                const status = document.getElementById('table-status');
+                table.innerHTML = '';
+                if (GameState.lastPlayedCards.length === 0) {
+                    status.innerText = 'TIẾN LÊN MIỀN NAM';
+                    return;
+                }
+
+                const player = GameState.players.find(p => p.netId === GameState.lastPlayerId);
+                const cards = GameState.lastPlayedCards.map(card => `${card.rank}${card.suit}`).join(' ');
+                status.innerText = `${player ? player.name : 'Người chơi'} đã đánh: ${cards}`;
+                GameState.lastPlayedCards.forEach(card => {
+                    const div = document.createElement('div');
+                    div.className = `card ${card.isRed ? 'red' : 'black'}`;
+                    div.innerHTML = `<div class="rank">${card.rank}</div><div class="suit">${card.suit}</div>`;
+                    table.appendChild(div);
                 });
             },
 

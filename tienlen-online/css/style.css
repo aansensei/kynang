@@ -34,6 +34,7 @@
             z-index: 100;
             backdrop-filter: blur(5px);
             border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            flex-wrap: wrap;
         }
 
         select,
@@ -371,8 +372,8 @@
 
         /* --- TABLE --- */
         #table-area {
-            width: 600px;
-            height: 300px;
+            width: min(600px, 94vw);
+            height: min(300px, 42vh);
             position: absolute;
             top: 50%;
             left: 50%;
@@ -398,11 +399,15 @@
         .played-group {
             display: flex;
             justify-content: center;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 6px;
+            max-width: 100%;
         }
 
         .played-group .card {
-            margin-left: -70px;
-            transform: scale(0.95);
+            margin-left: 0;
+            transform: scale(0.72);
             box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
             animation: flyIn 0.3s ease-out;
         }
@@ -418,7 +423,7 @@
             }
 
             to {
-                transform: scale(0.95);
+                transform: scale(0.72);
                 opacity: 1;
             }
         }
@@ -585,9 +590,20 @@
     }
     .card .suit { font-size: 20px; }
     .card .rank, .card .rank-bottom { font-size: 14px; }
-    #table-area { transform: translate(-50%, -60%) scale(0.6); }
+    #table-area { height: 34vh; transform: translate(-50%, -55%); }
+    #table-status { font-size: 15px; letter-spacing: 1px; }
+    .played-group { gap: 0; }
+    .played-group .card { transform: scale(0.56); margin: -10px; }
     #player-bot2 { left: 5px; top: 30%; }
     #player-bot3 { right: 5px; top: 30%; }
     #control-panel { bottom: calc(120px + env(safe-area-inset-bottom)); right: max(5px, env(safe-area-inset-right)); }
     .action-btn { width: 68px; min-height: 44px; font-size: 11px; padding: 8px; }
+}
+
+@media screen and (max-height: 600px) and (orientation: landscape) {
+    #top-bar { padding: 6px max(10px, env(safe-area-inset-right)) 6px max(10px, env(safe-area-inset-left)); }
+    #table-area { height: 38vh; transform: translate(-50%, -48%); }
+    #table-status { font-size: 18px; }
+    .played-group .card { transform: scale(0.6); margin: -8px; }
+    #player-user { bottom: max(5px, env(safe-area-inset-bottom)); }
 }

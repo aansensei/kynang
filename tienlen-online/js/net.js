@@ -55,7 +55,7 @@
                         return;
                     }
                     // Generate random 5-digit ID for numpad simplicity or use saved ID
-                    let roomId = isHost ? Math.floor(10000 + Math.random() * 90000).toString() : null;
+                    let roomId = isHost ? Math.floor(100000 + Math.random() * 900000).toString() : null;
                     let id = isHost ? Net.getHostPeerId(roomId) : (savedId || null);
                     Net.peer = new Peer(id, {
                         config: {
@@ -241,12 +241,15 @@
                     isGameActive: GameState.isGameActive,
                     lastWinnerIndex: GameState.lastWinnerIndex,
                     isFirstGameEver: GameState.isFirstGameEver,
-                    openingCardValue: GameState.openingCardValue
+                    openingCardValue: GameState.openingCardValue,
+                    lastMoveEffect: GameState.lastMoveEffect,
+                    lastMoveEffectId: GameState.lastMoveEffectId
                 };
             },
 
             syncState: function(state) {
                 // Client receives state and overwrites GameState
+                const shouldShowEffect = state.lastMoveEffectId && state.lastMoveEffectId !== GameState.lastMoveEffectId;
                 GameState.players = state.players.map(p => {
                     // Reset all ids to empty first to avoid collision
                     p.id = '';
@@ -298,6 +301,8 @@
                 GameState.isGameActive = state.isGameActive;
                 GameState.isFirstGameEver = state.isFirstGameEver;
                 GameState.openingCardValue = state.openingCardValue;
+                GameState.lastMoveEffect = state.lastMoveEffect;
+                GameState.lastMoveEffectId = state.lastMoveEffectId || 0;
 
                 // Sync UI
                 document.getElementById('player-user').style.display = 'flex';
@@ -305,17 +310,10 @@
                     if (p.id !== 'user') document.getElementById(`player-${p.id}`).style.display = 'flex';
                 });
 
-                // Update table
-                const t = document.getElementById('played-cards');
-                t.innerHTML = '';
-                GameState.lastPlayedCards.forEach(c => {
-                    let d = document.createElement('div');
-                    d.className = `card ${c.isRed ? 'red' : 'black'}`;
-                    d.innerHTML = `<div class="rank">${c.rank}</div><div class="suit">${c.suit}</div>`;
-                    t.appendChild(d);
-                });
-
                 UI.renderHands();
+                UI.renderPlayedCards();
+                Lobby.updateInGamePlayers();
+                if (shouldShowEffect && GameState.lastMoveEffect) UI.showSpecialEffect(GameState.lastMoveEffect);
                 Game.updateTurnUI();
             }
         };
@@ -326,8 +324,12 @@
                 if (val === 'DEL') {
                     inp.value = inp.value.slice(0, -1);
                 } else {
-                    if (inp.value.length < 5) inp.value += val;
+                    if (inp.value.length < 6) inp.value += val;
                 }
+            },
+            sanitizeRoomId: function() {
+                const inp = document.getElementById('room-id-input');
+                inp.value = inp.value.replace(/\D/g, '').slice(0, 6);
             },
             createRoom: function() {
                 const name = document.getElementById('player-name').value || 'Host';
@@ -364,10 +366,10 @@
                 document.getElementById('join-status').innerText = message;
             },
             joinRoom: function() {
-                const id = document.getElementById('room-id-input').value.toUpperCase();
+                const id = document.getElementById('room-id-input').value;
                 const name = document.getElementById('player-name').value || 'Player';
-                if (id.length !== 5) {
-                    Lobby.showJoinError('Mã phòng phải có đủ 5 chữ số.');
+                if (id.length !== 6) {
+                    Lobby.showJoinError('Mã phòng phải có đủ 6 chữ số.');
                     return;
                 }
                 const joinButton = document.querySelector('#lobby-join .primary');
@@ -402,6 +404,13 @@
                 Net.roomPlayers.forEach((p, i) => {
                     list.innerHTML += `<div class="player-item">${i+1}. ${p.name} ${p.isHost ? '(Host)' : ''}</div>`;
                 });
+                Lobby.updateInGamePlayers();
+            },
+            updateInGamePlayers: function() {
+                const label = document.getElementById('in-game-players');
+                if (!label) return;
+                const players = Net.roomPlayers.map(player => player.name);
+                label.innerText = players.length ? `Đang chơi: ${players.join(', ')}` : '';
             },
             copyId: function() {
                 const id = document.getElementById('display-room-id').innerText;

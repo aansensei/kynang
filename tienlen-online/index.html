@@ -29,7 +29,7 @@
 
         <div class="lobby-box" id="lobby-join" style="display:none;">
             <h2>Vào Phòng</h2>
-            <input type="text" id="room-id-input" placeholder="Nhập ID Phòng..." readonly style="font-size:24px; font-weight:bold; letter-spacing:3px;">
+            <input type="tel" id="room-id-input" placeholder="Nhập ID Phòng..." inputmode="numeric" pattern="[0-9]*" maxlength="6" oninput="Lobby.sanitizeRoomId()" onkeydown="if(event.key === 'Enter') Lobby.joinRoom()" style="font-size:24px; font-weight:bold; letter-spacing:3px;">
             <div class="numpad" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 15px 0;">
                 <button onclick="Lobby.typeNumpad('1')" style="padding:15px; font-size:20px;">1</button>
                 <button onclick="Lobby.typeNumpad('2')" style="padding:15px; font-size:20px;">2</button>
@@ -68,6 +68,7 @@
     <div id="top-bar">
         <div style="display:flex; align-items:center; gap:15px;">
             <span id="in-game-room-id" style="font-weight:bold; color:#ffeb3b;">Phòng: Offline</span>
+            <span id="in-game-players" style="font-size:12px; color:#d7f5d9;"></span>
             <button onclick="location.reload()" class="action-btn" style="width:auto;">Thoát</button>
         </div>
     </div>
