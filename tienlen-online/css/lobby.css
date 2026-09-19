@@ -2,7 +2,7 @@
         #lobby {
             position: fixed;
             top: 0; left: 0; right: 0; bottom: 0;
-            background: rgba(0, 0, 0, 0.9);
+            background: linear-gradient(rgba(0, 7, 8, 0.3), rgba(0, 7, 8, 0.58)), url('../assets/greek-ruins-anime-girl-v2.png') center / cover no-repeat;
             display: flex;
             flex-direction: column;
             justify-content: center;
