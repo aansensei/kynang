@@ -9,6 +9,10 @@
                     if (p.id === 'user') {
                         const h = document.getElementById('hand-user');
                         h.innerHTML = '';
+                        const handValues = new Set(p.hand.map(card => card.value));
+                        GameState.preMoveCardValues.forEach(value => {
+                            if (!handValues.has(value)) GameState.preMoveCardValues.delete(value);
+                        });
                         const legalMoves = (GameState.currentPlayerIndex === GameState.players.indexOf(p) && !p.skipped)
                             ? Logic.getLegalMoves(p.hand, GameState.lastPlayedCards)
                             : [];
@@ -20,8 +24,9 @@
                             let div = document.createElement('div');
                             div.className = `card ${c.isRed ? 'red' : 'black'}`;
                             if (validCardValues.has(c.value)) div.classList.add('valid-move');
+                            if (GameState.preMoveCardValues.has(c.value)) div.classList.add('selected');
                             div.innerHTML = `<div class="rank">${c.rank}</div><div class="suit">${c.suit}</div><div class="rank-bottom">${c.rank}</div>`;
-                            div.onclick = () => { if (GameState.isGameActive) div.classList.toggle('selected'); };
+                            div.onclick = () => { if (GameState.isGameActive) Game.togglePreMoveCard(c.value); };
                             div.ondblclick = () => { if (GameState.isGameActive) UI.selectGroup(c.rankIdx); };
                             div.dataset.idx = idx;
                             h.appendChild(div);
@@ -45,6 +50,7 @@
                         }
                     }
                 });
+                UI.updatePreMoveStatus();
             },
 
             renderPlayedCards: function() {
@@ -68,20 +74,23 @@
             },
 
             selectGroup: function (rankIdx) {
-                const cards = document.querySelectorAll('#hand-user .card');
                 const user = GameState.players[0];
-                let allSelected = true;
-                let indices = [];
-                cards.forEach((el, i) => {
-                    if (user.hand[i].rankIdx === rankIdx) {
-                        indices.push(i);
-                        if (!el.classList.contains('selected')) allSelected = false;
-                    }
+                const cards = user.hand.filter(card => card.rankIdx === rankIdx);
+                const allSelected = cards.every(card => GameState.preMoveCardValues.has(card.value));
+                cards.forEach(card => {
+                    if (allSelected) GameState.preMoveCardValues.delete(card.value);
+                    else GameState.preMoveCardValues.add(card.value);
                 });
-                indices.forEach(i => {
-                    if (allSelected) cards[i].classList.remove('selected');
-                    else cards[i].classList.add('selected');
-                });
+                GameState.preMoveSent = false;
+                UI.renderHands();
+            },
+
+            updatePreMoveStatus: function () {
+                const status = document.getElementById('premove-status');
+                if (!status) return;
+                const count = GameState.preMoveCardValues.size;
+                status.classList.toggle('ready', count > 0);
+                status.innerText = count ? `Đã chọn sẵn ${count} lá. Đến lượt sẽ tự đánh nếu hợp lệ.` : 'Bạn có thể chọn sẵn bài trước lượt.';
             },
 
             showStartOverlay: function () {

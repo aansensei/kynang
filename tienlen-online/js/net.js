@@ -202,7 +202,8 @@
                 }
                 else if (data.type === 'MOVE_REJECTED') {
                     alert(data.msg || 'Bài không hợp lệ!');
-                    document.querySelectorAll('#hand-user .card.selected').forEach(e => e.classList.remove('selected'));
+                    Game.clearPreMove();
+                    UI.renderHands();
                 }
             },
 
@@ -315,6 +316,7 @@
                 Lobby.updateInGamePlayers();
                 if (shouldShowEffect && GameState.lastMoveEffect) UI.showSpecialEffect(GameState.lastMoveEffect);
                 Game.updateTurnUI();
+                Game.tryPlayPreMove();
             }
         };
 
@@ -333,10 +335,12 @@
             },
             createRoom: function() {
                 const name = document.getElementById('player-name').value || 'Host';
+                Presence.setName(name);
                 const createButton = document.querySelector('#lobby-menu .primary');
                 createButton.disabled = true;
                 createButton.innerText = 'Đang tạo phòng...';
                 Net.initPeer(true).then(({ peerId, roomId }) => {
+                    Presence.send('room_created', roomId);
                     document.getElementById('lobby-menu').style.display = 'none';
                     document.getElementById('lobby-room').style.display = 'block';
                     document.getElementById('display-room-id').innerText = roomId;
@@ -368,6 +372,7 @@
             joinRoom: function() {
                 const id = document.getElementById('room-id-input').value;
                 const name = document.getElementById('player-name').value || 'Player';
+                Presence.setName(name);
                 if (id.length !== 6) {
                     Lobby.showJoinError('Mã phòng phải có đủ 6 chữ số.');
                     return;
@@ -386,6 +391,7 @@
                     localStorage.setItem('tlmn_myId', peerId);
                     localStorage.setItem('tlmn_room', id);
                     Net.joinRoom(id, name).then(() => {
+                        Presence.send('room_joined', id);
                         document.getElementById('lobby-join').style.display = 'none';
                         document.getElementById('lobby-room').style.display = 'block';
                         document.getElementById('in-game-room-id').innerText = `Phòng: ${id}`;
@@ -452,6 +458,7 @@
                 Net.broadcast({ type: 'ROOM_UPDATE', players: Net.roomPlayers });
             },
             startGame: function() {
+                if (Net.isHost) Presence.send('game_started', Net.roomId);
                 document.getElementById('lobby').style.display = 'none';
                 Game.initGame();
             },

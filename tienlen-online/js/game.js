@@ -81,6 +81,8 @@ const Game = {
         GameState.currentHintIndex = 0;
         GameState.passHistory = {};
         GameState.lastMoveEffect = null;
+        GameState.preMoveCardValues.clear();
+        GameState.preMoveSent = false;
 
         // Send state to clients before dealing
         Net.broadcastState();
@@ -161,6 +163,47 @@ const Game = {
         }
     },
 
+    togglePreMoveCard: function (value) {
+        if (GameState.preMoveCardValues.has(value)) GameState.preMoveCardValues.delete(value);
+        else GameState.preMoveCardValues.add(value);
+        GameState.preMoveSent = false;
+        UI.renderHands();
+    },
+
+    clearPreMove: function () {
+        GameState.preMoveCardValues.clear();
+        GameState.preMoveSent = false;
+        UI.updatePreMoveStatus();
+    },
+
+    getPreMove: function () {
+        const user = GameState.players.find(player => player.id === 'user');
+        if (!user) return { user: null, cards: [], indices: [] };
+        const indices = user.hand.reduce((selected, card, index) => {
+            if (GameState.preMoveCardValues.has(card.value)) selected.push(index);
+            return selected;
+        }, []);
+        return { user, indices, cards: indices.map(index => user.hand[index]) };
+    },
+
+    tryPlayPreMove: function () {
+        if (!GameState.isGameActive || GameState.preMoveSent) return false;
+        const move = Game.getPreMove();
+        if (!move.user || GameState.players[GameState.currentPlayerIndex] !== move.user || move.user.skipped || move.cards.length === 0) return false;
+        const isFirstTurn = GameState.lastPlayedCards.length === 0 && GameState.playedCardsHistory.size === 0;
+        if (!Logic.checkMove(move.cards, GameState.isFirstGameEver, isFirstTurn)) return false;
+
+        GameState.preMoveSent = true;
+        if (!Net.isHost && Net.conn) {
+            Net.conn.send({ type: 'PLAY_CARD', id: Net.myId, indices: move.indices });
+            return true;
+        }
+
+        Game.clearPreMove();
+        Game.executeMove(move.user, move.cards, move.indices);
+        return true;
+    },
+
     updateTurnUI: function() {
         document.querySelectorAll('.player-area').forEach(e => e.classList.remove('active-turn'));
         const p = GameState.players[GameState.currentPlayerIndex];
@@ -191,6 +234,7 @@ const Game = {
         }
 
         Game.updateTurnUI();
+        if (Game.tryPlayPreMove()) return;
         Net.broadcastState();
 
         let t = 30; // 30s as requested
@@ -237,40 +281,34 @@ const Game = {
     },
 
     playCards: function () {
-        const els = document.querySelectorAll('#hand-user .card.selected');
-        if (els.length === 0) return alert("Chọn bài!");
-        const indices = Array.from(els).map(e => parseInt(e.dataset.idx));
+        const move = Game.getPreMove();
+        if (move.cards.length === 0) return alert("Chọn bài!");
         
-        // If client, send to host
         if (!Net.isHost && Net.conn) {
-            Net.conn.send({ type: 'PLAY_CARD', id: Net.myId, indices: indices });
+            GameState.preMoveSent = true;
+            Net.conn.send({ type: 'PLAY_CARD', id: Net.myId, indices: move.indices });
             return;
         }
 
-        // If host playing locally
-        const user = GameState.players.find(p => p.id === 'user');
-        const cards = indices.map(i => user.hand[i]);
         const isFirstTurn = GameState.lastPlayedCards.length === 0 && GameState.playedCardsHistory.size === 0;
 
-        if (Logic.checkMove(cards, GameState.isFirstGameEver, isFirstTurn)) {
-            Game.executeMove(user, cards, indices);
+        if (Logic.checkMove(move.cards, GameState.isFirstGameEver, isFirstTurn)) {
+            Game.clearPreMove();
+            Game.executeMove(move.user, move.cards, move.indices);
         } else {
             const openingCard = new Card(Math.floor(GameState.openingCardValue / 4), GameState.openingCardValue % 4);
             const message = GameState.isFirstGameEver && isFirstTurn
                 ? `Ván đầu phải đánh ${openingCard.rank}${openingCard.suit}!`
                 : 'Bài không hợp lệ!';
             alert(message);
-            els.forEach(e => {
-                e.classList.remove('selected');
-                e.style.transform = "translateX(5px)";
-                setTimeout(() => e.style.transform = "", 100);
-            });
+            Game.clearPreMove();
+            UI.renderHands();
         }
     },
 
     getQuickHint: function () {
         const user = GameState.players.find(p => p.id === 'user');
-        document.querySelectorAll('#hand-user .card.selected').forEach(e => e.classList.remove('selected'));
+        Game.clearPreMove();
 
         const legalMoves = Logic.getLegalMoves(user.hand, GameState.lastPlayedCards);
         if (legalMoves.length === 0) {
@@ -281,18 +319,14 @@ const Game = {
         const move = legalMoves[GameState.currentHintIndex % legalMoves.length];
         GameState.currentHintIndex++;
 
-        const cardEls = document.querySelectorAll('#hand-user .card');
-        let tempHand = [...user.hand];
         move.forEach(c => {
-            let idx = tempHand.findIndex(h => h.value === c.value);
-            if (idx !== -1) {
-                cardEls[idx].classList.add('selected');
-                tempHand[idx] = { value: -999 };
-            }
+            GameState.preMoveCardValues.add(c.value);
         });
+        UI.renderHands();
     },
 
     passTurn: function () {
+        Game.clearPreMove();
         if (!Net.isHost && Net.conn) {
             Net.conn.send({ type: 'PASS_TURN', id: Net.myId });
             return;
@@ -304,6 +338,7 @@ const Game = {
     },
 
     executePass: function(player) {
+        if (player.id === 'user') Game.clearPreMove();
         if (GameState.lastPlayedCards.length > 0) {
             const c = Logic.analyzeCombo(GameState.lastPlayedCards);
             if (c) GameState.passHistory[player.netId] = c.highest;
@@ -360,6 +395,7 @@ const Game = {
     },
 
     executeMove: function (player, cards, indices) {
+        if (player.id === 'user') Game.clearPreMove();
         GameState.lastPlayedCards = cards;
         GameState.lastPlayerId = player.netId;
         cards.forEach(c => GameState.playedCardsHistory.add(c.value));

@@ -275,6 +275,18 @@
             flex-direction: column-reverse;
         }
 
+        #premove-status {
+            color: #d7f5d9;
+            font-size: 12px;
+            min-height: 16px;
+            margin: 4px 0;
+        }
+
+        #premove-status.ready {
+            color: #ffeb3b;
+            font-weight: bold;
+        }
+
         #hand-user {
             display: flex;
             justify-content: center;

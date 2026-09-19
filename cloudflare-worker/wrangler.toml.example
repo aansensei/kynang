@@ -1,0 +1,8 @@
+name = "kynang-turn-relay"
+main = "worker.js"
+compatibility_date = "2026-09-18"
+
+[[d1_databases]]
+binding = "GAME_DB"
+database_name = "kynang-game-presence"
+database_id = "3cf27505-2b3d-4bae-8836-cc17aa58caff"

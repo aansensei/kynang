@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quản trị Tiến Lên</title>
+    <style>
+        :root { color-scheme: dark; font-family: Arial, sans-serif; background: #102217; color: #f4fff6; }
+        body { margin: 0; padding: 24px; }
+        main { max-width: 1100px; margin: 0 auto; }
+        .card { background: #183622; border: 1px solid #2e6940; border-radius: 12px; padding: 18px; margin: 16px 0; }
+        .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+        .value { font-size: 32px; font-weight: bold; color: #ffeb3b; }
+        input, button { box-sizing: border-box; border-radius: 8px; padding: 12px; font-size: 16px; }
+        input { width: min(360px, 100%); border: 1px solid #6aa77a; background: #fff; color: #111; }
+        button { background: #46a65c; color: #fff; border: 0; cursor: pointer; margin-left: 8px; }
+        table { width: 100%; border-collapse: collapse; font-size: 14px; }
+        th, td { text-align: left; padding: 10px; border-bottom: 1px solid #31553a; }
+        .online { color: #8df5a4; font-weight: bold; }
+        .offline { color: #bdc9bf; }
+        #dashboard { display: none; }
+        #status { color: #ffcc80; min-height: 20px; }
+        @media (max-width: 650px) { body { padding: 14px; } .stats { grid-template-columns: 1fr; } button { margin: 8px 0 0; width: 100%; } th, td { padding: 8px 4px; } }
+    </style>
+</head>
+<body>
+    <main>
+        <h1>Quản trị Tiến Lên</h1>
+        <section id="login" class="card">
+            <p>Chỉ chủ game mới được xem hoạt động người chơi.</p>
+            <input id="password" type="password" placeholder="Mật khẩu quản trị" autocomplete="current-password">
+            <button onclick="Admin.login()">Đăng nhập</button>
+            <p id="status"></p>
+        </section>
+        <section id="dashboard">
+            <div class="stats">
+                <div class="card"><div>Đang online</div><div class="value" id="online-count">0</div></div>
+                <div class="card"><div>Lượt truy cập</div><div class="value" id="visit-count">0</div></div>
+                <div class="card"><div>Người đã chơi</div><div class="value" id="visitor-count">0</div></div>
+            </div>
+            <div class="card">
+                <h2>Người chơi gần đây</h2>
+                <table><thead><tr><th>Tên</th><th>Trạng thái</th><th>Phòng</th><th>Lần cuối hoạt động</th></tr></thead><tbody id="visitors"></tbody></table>
+            </div>
+            <div class="card">
+                <h2>Hoạt động gần đây</h2>
+                <table><thead><tr><th>Thời điểm</th><th>Tên</th><th>Hoạt động</th><th>Phòng</th></tr></thead><tbody id="events"></tbody></table>
+            </div>
+        </section>
+    </main>
+    <script src="js/config.js"></script>
+    <script>
+        const Admin = {
+            token: sessionStorage.getItem('tlmn_admin_token'),
+            api: TienLenConfig.presenceApiUrl,
+            formatTime: value => value ? new Date(value).toLocaleString('vi-VN') : 'Chưa có',
+            escape: value => String(value || '').replace(/[&<>'"]/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', "'":'&#39;', '"':'&quot;' })[char]),
+            request: async function (path) {
+                const response = await fetch(`${this.api}${path}`, { headers: { Authorization: `Bearer ${this.token}` } });
+                if (!response.ok) throw new Error('Không thể tải dữ liệu. Hãy đăng nhập lại.');
+                return response.json();
+            },
+            login: async function () {
+                const password = document.getElementById('password').value;
+                const status = document.getElementById('status');
+                status.innerText = 'Đang kiểm tra...';
+                try {
+                    const response = await fetch(`${this.api}/admin/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) });
+                    if (!response.ok) throw new Error('Mật khẩu không đúng.');
+                    this.token = (await response.json()).token;
+                    sessionStorage.setItem('tlmn_admin_token', this.token);
+                    this.showDashboard();
+                } catch (error) { status.innerText = error.message; }
+            },
+            showDashboard: async function () {
+                document.getElementById('login').style.display = 'none';
+                document.getElementById('dashboard').style.display = 'block';
+                try {
+                    const [stats, visitors, events] = await Promise.all([this.request('/admin/stats'), this.request('/admin/visitors'), this.request('/admin/events')]);
+                    document.getElementById('online-count').innerText = stats.onlineCount;
+                    document.getElementById('visit-count').innerText = stats.visitCount;
+                    document.getElementById('visitor-count').innerText = stats.visitorCount;
+                    document.getElementById('visitors').innerHTML = visitors.map(player => `<tr><td>${this.escape(player.name)}</td><td class="${player.online ? 'online' : 'offline'}">${player.online ? 'Online' : 'Offline'}</td><td>${this.escape(player.roomId || 'Không ở phòng')}</td><td>${this.formatTime(player.lastSeen)}</td></tr>`).join('');
+                    document.getElementById('events').innerHTML = events.map(event => `<tr><td>${this.formatTime(event.occurredAt)}</td><td>${this.escape(event.name)}</td><td>${this.escape(event.action)}</td><td>${this.escape(event.roomId || '')}</td></tr>`).join('');
+                } catch (error) {
+                    sessionStorage.removeItem('tlmn_admin_token');
+                    document.getElementById('dashboard').style.display = 'none';
+                    document.getElementById('login').style.display = 'block';
+                    document.getElementById('status').innerText = error.message;
+                }
+            }
+        };
+        if (Admin.token) Admin.showDashboard();
+    </script>
+</body>
+</html>
