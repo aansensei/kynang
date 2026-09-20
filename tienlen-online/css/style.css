@@ -543,6 +543,11 @@
         .game-over-card h2 { margin: 8px 0; color: #ffeb3b; }
         #game-over-winner { font-size: 24px; font-weight: bold; margin: 12px 0; }
         #game-over-reason { color: #d7f5d9; margin: 8px 0; }
+        .game-over-payouts { margin: 14px 0; }
+        .game-over-payout { display: flex; justify-content: space-between; padding: 7px 2px; border-bottom: 1px solid rgba(255, 255, 255, 0.14); }
+        .game-over-payout.plus { color: #8dff9b; }
+        .game-over-payout.minus { color: #ffaaa4; }
+        .game-over-payout small { display: block; margin-top: 3px; color: #d8d8d8; font-size: 0.78em; font-weight: 400; }
         .game-over-note { color: #b9d8bd; font-size: 13px; }
         .game-over-card button { width: 100%; margin-top: 10px; }
         .game-over-exit { background: #607d8b; color: white; border: none; }

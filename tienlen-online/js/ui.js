@@ -166,13 +166,25 @@
                 document.getElementById('game-over-title').innerText = showdown.reason.includes('Tới Trắng') ? 'Tới Trắng' : 'Kết thúc ván';
                 document.getElementById('game-over-winner').innerText = `${winner?.name || showdown.winnerName} thắng ván này!`;
                 document.getElementById('game-over-reason').innerText = showdown.reason;
-                document.getElementById('game-over-next').style.display = Net.isHost && !GameState.matchId ? 'block' : 'none';
+                document.getElementById('game-over-payouts').innerHTML = '';
+                document.getElementById('game-over-note').innerText = GameState.matchId
+                    ? 'Đang chốt Xu cho cả bàn.'
+                    : 'Toàn bộ bài đã được lật. Ván mới tự bắt đầu sau 5 giây.';
                 overlay.style.display = 'flex';
             },
 
-            startNextGame: function () {
-                if (!Net.isHost) return;
-                document.getElementById('game-over-overlay').style.display = 'none';
-                Game.startNextGame();
+            showPayouts: function (payouts) {
+                const container = document.getElementById('game-over-payouts');
+                if (!container || !Array.isArray(payouts)) return;
+                container.innerHTML = payouts.map(payout => {
+                    const roomPlayer = Net.roomPlayers.find(player => player.userId === payout.userId);
+                    const amount = Number(payout.amount) || 0;
+                    const sign = amount > 0 ? '+' : '';
+                    const details = Array.isArray(payout.details) && payout.details.length
+                        ? `<small>${payout.details.join(' · ')}</small>`
+                        : '';
+                    return `<div class="game-over-payout ${amount >= 0 ? 'plus' : 'minus'}"><span>${roomPlayer?.name || 'Người chơi'}${details}</span><strong>${sign}${amount.toLocaleString('vi-VN')} Xu</strong></div>`;
+                }).join('');
+                document.getElementById('game-over-note').innerText = 'Xu đã được chốt. Ván mới tự bắt đầu sau 5 giây.';
             }
         };

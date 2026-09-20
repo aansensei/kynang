@@ -218,6 +218,7 @@
                 }
                 else if (data.type === 'CHOP_SETTLED') {
                     WalletGame.applyChopBalances(data.balances);
+                    WalletGame.showChopSettlement(data.events || [], data.chop);
                 }
                 else if (data.type === 'MOVE_REJECTED') {
                     alert(data.msg || 'Bài không hợp lệ!');
@@ -548,6 +549,8 @@
             },
             leaveRoom: function() {
                 clearInterval(GameState.turnTimer);
+                clearTimeout(GameState.nextGameTimer);
+                GameState.nextGameTimer = null;
                 Net.destroyPeer();
                 WalletGame.clear();
                 GameState.players = [];

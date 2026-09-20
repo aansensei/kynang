@@ -333,25 +333,43 @@ async function getMatchForUser(request, env, matchId) {
 }
 
 function calculateMatchPayouts(match, ranks, dut3) {
-    const participants = ranks.length;
     const payouts = new Map();
-    ranks.forEach(row => payouts.set(row.userId, (participants + 1 - 2 * row.rank) * match.stake));
+    const details = new Map();
+    const rates = { heo_den: 0.5, heo_do: 1, tuquy: 10, '3thong': 20, '4thong': 30 };
+    const labels = { heo_den: 'Thúi heo đen', heo_do: 'Thúi heo đỏ', tuquy: 'Thúi tứ quý', '3thong': 'Thúi 3 đôi thông', '4thong': 'Thúi 4 đôi thông' };
+    ranks.forEach(row => {
+        payouts.set(row.userId, 0);
+        details.set(row.userId, []);
+    });
     const winner = ranks.find(row => row.rank === 1);
     ranks.forEach(row => {
-        if (row.remainingTwos > 0) {
-            const penalty = row.remainingTwos * match.stake * 2;
+        if (row.rank !== 1 && row.remainingCards > 0) {
+            const penalty = row.remainingCards * match.stake;
             payouts.set(row.userId, payouts.get(row.userId) - penalty);
             payouts.set(winner.userId, payouts.get(winner.userId) + penalty);
+            details.get(row.userId).push(`Còn ${row.remainingCards} lá: -${penalty.toLocaleString('vi-VN')} Xu`);
+            details.get(winner.userId).push(`Ăn ${row.remainingCards} lá: +${penalty.toLocaleString('vi-VN')} Xu`);
         }
+    });
+    ranks.forEach(row => {
+        row.penalties.forEach(type => {
+            const penalty = rates[type] * match.stake;
+            payouts.set(row.userId, payouts.get(row.userId) - penalty);
+            payouts.set(winner.userId, payouts.get(winner.userId) + penalty);
+            details.get(row.userId).push(`${labels[type]}: -${penalty.toLocaleString('vi-VN')} Xu`);
+            details.get(winner.userId).push(`Ăn ${labels[type].toLowerCase()}: +${penalty.toLocaleString('vi-VN')} Xu`);
+        });
     });
     if (dut3) {
         ranks.filter(row => row.rank !== 1).forEach(row => {
             const penalty = match.stake * 2;
             payouts.set(row.userId, payouts.get(row.userId) - penalty);
             payouts.set(winner.userId, payouts.get(winner.userId) + penalty);
+            details.get(row.userId).push(`Đút 3 Bích: -${penalty.toLocaleString('vi-VN')} Xu`);
+            details.get(winner.userId).push(`Ăn Đút 3 Bích: +${penalty.toLocaleString('vi-VN')} Xu`);
         });
     }
-    return ranks.map(row => ({ userId: row.userId, amount: payouts.get(row.userId), rank: row.rank, remainingTwos: row.remainingTwos }));
+    return ranks.map(row => ({ userId: row.userId, amount: payouts.get(row.userId), rank: row.rank, remainingCards: row.remainingCards, penalties: row.penalties, details: details.get(row.userId) }));
 }
 
 async function handleProposeMatch(request, env, matchId) {
@@ -359,10 +377,16 @@ async function handleProposeMatch(request, env, matchId) {
     if (context.error) return context.error;
     if (context.match.host_user_id !== context.user.id || context.match.status !== 'active') return json(request, { error: 'Không thể chốt ván này.' }, 409);
     const body = await readJson(request);
-    const ranks = Array.isArray(body?.ranks) ? body.ranks.map(row => ({ userId: typeof row?.userId === 'string' ? row.userId : '', rank: Number(row?.rank), remainingTwos: Number(row?.remainingTwos) })) : [];
+    const validPenalties = new Set(['heo_den', 'heo_do', 'tuquy', '3thong', '4thong']);
+    const ranks = Array.isArray(body?.ranks) ? body.ranks.map(row => ({
+        userId: typeof row?.userId === 'string' ? row.userId : '',
+        rank: Number(row?.rank),
+        remainingCards: Number(row?.remainingCards),
+        penalties: Array.isArray(row?.penalties) ? row.penalties : []
+    })) : [];
     const players = await env.GAME_DB.prepare('SELECT user_id AS userId FROM game_match_players WHERE match_id = ?').bind(matchId).all();
     const playerIds = new Set(players.results.map(player => player.userId));
-    const validRanks = ranks.length === context.match.player_count && new Set(ranks.map(row => row.userId)).size === ranks.length && ranks.every(row => playerIds.has(row.userId) && Number.isInteger(row.rank) && row.rank >= 1 && row.rank <= ranks.length && Number.isInteger(row.remainingTwos) && row.remainingTwos >= 0 && row.remainingTwos <= 4) && new Set(ranks.map(row => row.rank)).size === ranks.length;
+    const validRanks = ranks.length === context.match.player_count && new Set(ranks.map(row => row.userId)).size === ranks.length && ranks.every(row => playerIds.has(row.userId) && Number.isInteger(row.rank) && row.rank >= 1 && row.rank <= ranks.length && Number.isInteger(row.remainingCards) && row.remainingCards >= 0 && row.remainingCards <= 13 && row.penalties.length <= 13 && row.penalties.every(penalty => validPenalties.has(penalty))) && new Set(ranks.map(row => row.rank)).size === ranks.length;
     if (!validRanks) return json(request, { error: 'Xếp hạng không hợp lệ.' }, 400);
     const payouts = calculateMatchPayouts(context.match, ranks, body?.dut3 === true);
     const proposal = JSON.stringify({ payouts, dut3: body?.dut3 === true });
@@ -383,21 +407,25 @@ async function handleSettleChopRound(request, env, matchId) {
     const events = Array.isArray(body?.events) ? body.events.map(event => ({
         chopperId: typeof event?.chopperId === 'string' ? event.chopperId : '',
         targetId: typeof event?.targetId === 'string' ? event.targetId : '',
-        units: Number(event?.units)
+        targetPenalties: Array.isArray(event?.targetPenalties) ? event.targetPenalties : [],
+        chopperPenalty: typeof event?.chopperPenalty === 'string' ? event.chopperPenalty : ''
     })) : [];
-    if (!roundId || !events.length || events.length > 8 || events.some(event => !/^[a-f0-9-]{36}$/.test(event.chopperId) || !/^[a-f0-9-]{36}$/.test(event.targetId) || event.chopperId === event.targetId || !Number.isInteger(event.units) || event.units < 1 || event.units > 2)) {
+    const chopRates = { heo_den: 0.5, heo_do: 1, tuquy: 10, '3thong': 20, '4thong': 30 };
+    if (!roundId || !events.length || events.length > 8 || events.some(event => !/^[a-f0-9-]{36}$/.test(event.chopperId) || !/^[a-f0-9-]{36}$/.test(event.targetId) || event.chopperId === event.targetId || !event.targetPenalties.length || event.targetPenalties.length > 2 || !event.targetPenalties.every(penalty => Object.hasOwn(chopRates, penalty)) || !Object.hasOwn(chopRates, event.chopperPenalty))) {
         return json(request, { error: 'Dữ liệu chặt không hợp lệ.' }, 400);
     }
     const players = await env.GAME_DB.prepare('SELECT user_id AS userId FROM game_match_players WHERE match_id = ?').bind(matchId).all();
     const playerIds = new Set(players.results.map(player => player.userId));
     if (events.some(event => !playerIds.has(event.chopperId) || !playerIds.has(event.targetId))) return json(request, { error: 'Người chặt không thuộc ván này.' }, 400);
 
-    const deltas = new Map();
-    events.forEach(event => {
-        const amount = event.units * context.match.stake * 2;
-        deltas.set(event.targetId, (deltas.get(event.targetId) || 0) - amount);
-        deltas.set(event.chopperId, (deltas.get(event.chopperId) || 0) + amount);
-    });
+    const firstEvent = events[0];
+    const lastEvent = events[events.length - 1];
+    const chainPenalties = [...firstEvent.targetPenalties, ...events.map(event => event.chopperPenalty)];
+    const amount = chainPenalties.reduce((total, penalty) => total + chopRates[penalty] * context.match.stake, 0);
+    const deltas = new Map([
+        [lastEvent.targetId, -amount],
+        [lastEvent.chopperId, amount]
+    ]);
     const changedIds = [...deltas.keys()];
     const users = new Map();
     for (const userId of changedIds) {
@@ -408,7 +436,7 @@ async function handleSettleChopRound(request, env, matchId) {
 
     const reference = `chop-round:${matchId}:${roundId}`;
     const alreadySettled = await env.GAME_DB.prepare('SELECT 1 FROM wallet_ledger WHERE reference = ? LIMIT 1').bind(`${reference}:${changedIds[0]}`).first();
-    if (alreadySettled) return json(request, { settled: true, balances: changedIds.map(userId => ({ userId, balance: users.get(userId).balance })) });
+    if (alreadySettled) return json(request, { settled: true, balances: changedIds.map(userId => ({ userId, balance: users.get(userId).balance })), chop: { amount } });
 
     const now = Date.now();
     const statements = [];
@@ -433,7 +461,7 @@ async function handleSettleChopRound(request, env, matchId) {
         }
         return json(request, { error: 'Không thể tính Xu vòng chặt.' }, 503);
     }
-    return json(request, { settled: true, balances: changedIds.map(userId => ({ userId, balance: users.get(userId).balance + deltas.get(userId) })) });
+    return json(request, { settled: true, balances: changedIds.map(userId => ({ userId, balance: users.get(userId).balance + deltas.get(userId) })), chop: { amount } });
 }
 
 async function handleConfirmMatch(request, env, matchId) {

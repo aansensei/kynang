@@ -205,17 +205,24 @@ const WalletGame = {
 
     settlePendingChops: async function () {
         const pending = (GameState.chopEvents || []).filter(event => !event.settled);
-        if (!WalletGame.matchId || !Net.isHost || !pending.length) return;
+        if (!WalletGame.matchId || !Net.isHost || !pending.length) return false;
         const events = pending.map(event => {
             const chopper = Net.roomPlayers.find(player => player.id === event.chopperId);
             const target = Net.roomPlayers.find(player => player.id === event.targetId);
-            return { chopperId: chopper?.userId, targetId: target?.userId, units: event.units };
-        }).filter(event => event.chopperId && event.targetId);
-        if (!events.length) return;
+            return {
+                chopperId: chopper?.userId,
+                targetId: target?.userId,
+                targetPenalties: event.targetPenalties,
+                chopperPenalty: event.chopperPenalty
+            };
+        }).filter(event => event.chopperId && event.targetId && event.chopperPenalty && Array.isArray(event.targetPenalties));
+        if (!events.length) return false;
         const data = await Account.request(`/matches/${WalletGame.matchId}/chops`, { method: 'POST', body: JSON.stringify({ roundId: pending[0].roundId, events }) });
         pending.forEach(event => { event.settled = true; });
         WalletGame.applyChopBalances(data.balances);
-        Net.broadcast({ type: 'CHOP_SETTLED', balances: data.balances });
+        WalletGame.showChopSettlement(pending, data.chop);
+        Net.broadcast({ type: 'CHOP_SETTLED', balances: data.balances, chop: data.chop, events: pending });
+        return true;
     },
 
     applyChopBalances: function (balances) {
@@ -229,6 +236,20 @@ const WalletGame = {
         Lobby.updateInGamePlayers();
     },
 
+    getPenaltyAmount: function (penalty, stake) {
+        const rates = { heo_den: 0.5, heo_do: 1, tuquy: 10, '3thong': 20, '4thong': 30 };
+        return (rates[penalty] || 0) * stake;
+    },
+
+    showChopSettlement: function (events, chop) {
+        if (!events.length || !chop) return;
+        const chopper = GameState.players.find(player => player.netId === events[events.length - 1].chopperId);
+        const target = GameState.players.find(player => player.netId === events[events.length - 1].targetId);
+        const amount = Number(chop.amount) || 0;
+        if (chopper) UI.showBubble(chopper.id, `+${amount.toLocaleString('vi-VN')} Xu`, '#8dff9b');
+        if (target) UI.showBubble(target.id, `-${amount.toLocaleString('vi-VN')} Xu`, '#ffaaa4');
+    },
+
     proposeFromGame: async function (winner) {
         if (!WalletGame.matchId || !Net.isHost) return;
         const humans = GameState.players.filter(player => player.type !== 'bot');
@@ -238,19 +259,23 @@ const WalletGame = {
             return {
                 userId: roomPlayer?.userId,
                 rank: index + 1,
-                remainingTwos: player.hand.filter(card => card.rank === '2').length
+                remainingCards: player.hand.length,
+                penalties: Game.getHandPenaltyItems(player.hand)
             };
         });
         const finalCard = GameState.lastPlayedCards[0];
         const dut3 = !GameState.isFirstGameEver && GameState.lastPlayedCards.length === 1 && finalCard?.value === 0;
-        await WalletGame.settlePendingChops();
+        const settledChop = await WalletGame.settlePendingChops();
+        if (settledChop) await new Promise(resolve => setTimeout(resolve, 1500));
         const result = await Account.request(`/matches/${WalletGame.matchId}/propose`, { method: 'POST', body: JSON.stringify({ ranks, dut3 }) });
+        UI.showPayouts(result.payouts);
         Net.broadcast({ type: 'SETTLEMENT_PROPOSED', matchId: WalletGame.matchId, payouts: result.payouts, dut3: result.dut3 });
         await WalletGame.confirm(result.payouts, result.dut3);
     },
 
     receiveProposal: async function (data) {
         WalletGame.matchId = data.matchId;
+        UI.showPayouts(data.payouts);
         const own = data.payouts.find(payout => payout.userId === Account.user?.id);
         const amount = own ? Number(own.amount).toLocaleString('vi-VN') : '0';
         const sign = own?.amount > 0 ? '+' : '';
@@ -276,9 +301,10 @@ const WalletGame = {
         }, 2000);
     },
 
-    finish: async function () {
+    finish: async function (payouts) {
         clearInterval(WalletGame.settleTimer);
         await Account.refreshWallet();
+        UI.showPayouts(payouts);
         const balance = Account.user.balance;
         WalletGame.clear();
         if (balance < 5000) {
@@ -286,10 +312,7 @@ const WalletGame = {
             location.reload();
             return;
         }
-        if (!Net.isHost) {
-            alert('Đã chốt Xu. Đang chờ chủ phòng mở ván tiếp theo.');
-            return;
-        }
+        if (!Net.isHost) return;
         setTimeout(async () => {
             try {
                 const match = await WalletGame.createForRoom();
@@ -299,6 +322,6 @@ const WalletGame = {
                 alert(error.message);
                 location.reload();
             }
-        }, 1200);
+        }, 5000);
     }
 };

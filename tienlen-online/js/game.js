@@ -86,6 +86,8 @@ const Game = {
         GameState.lastMoveWasChop = false;
         GameState.preMoveCardValues.clear();
         GameState.showdown = null;
+        clearTimeout(GameState.nextGameTimer);
+        GameState.nextGameTimer = null;
         document.getElementById('game-over-overlay').style.display = 'none';
 
         // Send state to clients before dealing
@@ -178,6 +180,41 @@ const Game = {
         UI.updatePreMoveStatus();
     },
 
+    getHandPenaltyItems: function (hand) {
+        const penalties = hand.filter(card => card.rank === '2').map(card => card.isRed ? 'heo_do' : 'heo_den');
+        const counts = Array.from({ length: 12 }, () => 0);
+        hand.forEach(card => {
+            if (card.rankIdx < 12) counts[card.rankIdx]++;
+        });
+        counts.forEach(count => {
+            if (count === 4) penalties.push('tuquy');
+        });
+        let run = 0;
+        counts.forEach(count => {
+            if (count === 2) {
+                run++;
+                return;
+            }
+            if (run >= 4) penalties.push('4thong');
+            else if (run >= 3) penalties.push('3thong');
+            run = 0;
+        });
+        if (run >= 4) penalties.push('4thong');
+        else if (run >= 3) penalties.push('3thong');
+        return penalties;
+    },
+
+    getComboPenaltyItems: function (cards, combo) {
+        if (!combo) return [];
+        if (['rac', 'doi'].includes(combo.type) && combo.rankStr === '2') {
+            return cards.map(card => card.isRed ? 'heo_do' : 'heo_den');
+        }
+        if (combo.type === 'tuquy') return ['tuquy'];
+        if (combo.type === '3thong') return ['3thong'];
+        if (combo.type === '4thong') return ['4thong'];
+        return [];
+    },
+
     getPreMove: function () {
         const user = GameState.players.find(player => player.id === 'user');
         if (!user) return { user: null, cards: [], indices: [] };
@@ -244,7 +281,11 @@ const Game = {
 
     startNewRound: async function () {
         try {
-            await WalletGame.settlePendingChops();
+            const settledChop = await WalletGame.settlePendingChops();
+            if (settledChop) {
+                setTimeout(() => Game.startNewRound(), 1500);
+                return;
+            }
         } catch (error) {
             alert(`Không thể tính Xu vòng chặt: ${error.message}`);
             setTimeout(() => Game.startNewRound(), 2000);
@@ -401,8 +442,18 @@ const Game = {
         const targetIsTwo = previousCombo && ['rac', 'doi'].includes(previousCombo.type) && previousCombo.rankStr === '2';
         const targetIsChop = GameState.lastMoveWasChop && previousCombo && ['tuquy', '3thong', '4thong'].includes(previousCombo.type);
         if (previousPlayerId && canChop && (targetIsTwo || targetIsChop)) {
-            const units = targetIsTwo ? previousCards.length : 1;
-            GameState.chopEvents.push({ roundId: crypto.randomUUID(), chopperId: player.netId, targetId: previousPlayerId, units, settled: false });
+            const targetPenalties = Game.getComboPenaltyItems(previousCards, previousCombo);
+            const chopperPenalty = Game.getComboPenaltyItems(cards, combo)[0];
+            if (targetPenalties.length && chopperPenalty) {
+                GameState.chopEvents.push({
+                    roundId: crypto.randomUUID(),
+                    chopperId: player.netId,
+                    targetId: previousPlayerId,
+                    targetPenalties,
+                    chopperPenalty,
+                    settled: false
+                });
+            }
         }
         GameState.lastMoveWasChop = Boolean(previousPlayerId && canChop && (targetIsTwo || targetIsChop));
         if (GameState.openingMovePending) GameState.openingMovePending = false;
@@ -452,7 +503,11 @@ const Game = {
         UI.showGameOver(GameState.showdown);
         Net.broadcastState();
 
-        if (GameState.matchId && Net.isHost) WalletGame.proposeFromGame(winner).catch(error => alert(error.message));
+        if (GameState.matchId && Net.isHost) {
+            WalletGame.proposeFromGame(winner).catch(error => alert(error.message));
+        } else if (Net.isHost) {
+            GameState.nextGameTimer = setTimeout(() => Game.startNextGame(), 5000);
+        }
         return true;
     }
 };
