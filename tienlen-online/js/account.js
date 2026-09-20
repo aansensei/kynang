@@ -182,6 +182,7 @@ const WalletGame = {
     matchId: null,
     stake: 0,
     settleTimer: null,
+    settlementStartedAt: 0,
 
     createForRoom: async function () {
         const playerIds = Net.roomPlayers.filter(player => !player.isBot).map(player => player.userId);
@@ -200,6 +201,7 @@ const WalletGame = {
         WalletGame.settleTimer = null;
         WalletGame.matchId = null;
         WalletGame.stake = 0;
+        WalletGame.settlementStartedAt = 0;
         GameState.matchId = null;
         GameState.matchStake = 0;
     },
@@ -263,8 +265,8 @@ const WalletGame = {
         const finalCard = GameState.lastPlayedCards[0];
         const dut3 = !GameState.isFirstGameEver && GameState.lastPlayedCards.length === 1 && finalCard?.value === 0;
         const instantWin = GameState.showdown?.reason.includes('Tới Trắng') === true;
-        const settledChop = await WalletGame.settlePendingChops();
-        if (settledChop) await new Promise(resolve => setTimeout(resolve, 1500));
+        await WalletGame.settlePendingChops();
+        WalletGame.settlementStartedAt = Date.now();
         const result = await Account.request(`/matches/${WalletGame.matchId}/propose`, { method: 'POST', body: JSON.stringify({ ranks, dut3, instantWin }) });
         UI.showPayouts(result.payouts);
         Net.broadcast({ type: 'SETTLEMENT_PROPOSED', matchId: WalletGame.matchId, payouts: result.payouts, dut3: result.dut3, instantWin: result.instantWin });
@@ -274,12 +276,7 @@ const WalletGame = {
     receiveProposal: async function (data) {
         WalletGame.matchId = data.matchId;
         UI.showPayouts(data.payouts);
-        const own = data.payouts.find(payout => payout.userId === Account.user?.id);
-        const amount = own ? Number(own.amount).toLocaleString('vi-VN') : '0';
-        const sign = own?.amount > 0 ? '+' : '';
-        const detail = data.dut3 ? '\nCó thưởng Đút 3 Bích.' : '';
-        const accepted = confirm(`Kết quả ván Xu: ${sign}${amount} Xu.${detail}\nBấm OK để xác nhận.`);
-        if (!accepted) return;
+        WalletGame.settlementStartedAt = Date.now();
         await WalletGame.confirm(data.payouts, data.dut3);
     },
 
@@ -296,7 +293,7 @@ const WalletGame = {
                 const data = await Account.request(`/matches/${WalletGame.matchId}`);
                 if (data.status === 'settled') WalletGame.finish(data.payouts);
             } catch (_) {}
-        }, 2000);
+        }, 250);
     },
 
     finish: async function (payouts) {
@@ -304,6 +301,7 @@ const WalletGame = {
         await Account.refreshWallet();
         UI.showPayouts(payouts);
         const balance = Account.user.balance;
+        const settlementStartedAt = WalletGame.settlementStartedAt;
         WalletGame.clear();
         if (balance < 5000) {
             alert('Bạn đã hết Xu, hệ thống đưa bạn về sảnh. MoxumxueBank sẽ cấp cứu 50.000 Xu nếu bạn còn lượt cứu trợ.');
@@ -311,15 +309,18 @@ const WalletGame = {
             return;
         }
         if (!Net.isHost) return;
-        Game.scheduleNextGame(async () => {
-            try {
-                const match = await WalletGame.createForRoom();
-                Net.broadcast({ type: 'MATCH_STARTED', matchId: match.id, stake: match.stake });
-                Game.startNextGame();
-            } catch (error) {
-                alert(error.message);
-                location.reload();
-            }
-        });
+        const settlementDelay = Math.max(0, 1000 - (Date.now() - settlementStartedAt));
+        setTimeout(() => {
+            Game.scheduleNextGame(async () => {
+                try {
+                    const match = await WalletGame.createForRoom();
+                    Net.broadcast({ type: 'MATCH_STARTED', matchId: match.id, stake: match.stake });
+                    Game.startNextGame();
+                } catch (error) {
+                    alert(error.message);
+                    location.reload();
+                }
+            });
+        }, settlementDelay);
     }
 };
