@@ -192,6 +192,14 @@
                         Game.executePass(player);
                     }
                 }
+                else if (data.type === 'CHAT') {
+                    const player = Net.roomPlayers.find(item => item.id === data.id);
+                    const text = typeof data.text === 'string' ? data.text.trim().replace(/\s+/g, ' ').slice(0, 240) : '';
+                    if (!player || !text) return;
+                    const message = { id: `${data.id}-${Date.now()}`, senderId: data.id, name: player.name, text };
+                    Chat.receive(message);
+                    Net.broadcast({ type: 'CHAT', message });
+                }
             },
 
             handleClientData: function(data) {
@@ -224,6 +232,9 @@
                     alert(data.msg || 'Bài không hợp lệ!');
                     Game.clearPreMove();
                     UI.renderHands();
+                }
+                else if (data.type === 'CHAT') {
+                    Chat.receive(data.message);
                 }
             },
 
@@ -555,6 +566,7 @@
                 clearTimeout(GameState.nextGameTimer);
                 GameState.nextGameTimer = null;
                 Net.destroyPeer();
+                Chat.reset();
                 WalletGame.clear();
                 GameState.players = [];
                 GameState.isGameActive = false;

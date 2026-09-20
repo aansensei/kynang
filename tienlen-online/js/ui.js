@@ -206,3 +206,87 @@
                 document.getElementById('round-result').style.display = 'none';
             }
         };
+
+        const Chat = {
+            messages: [],
+            unread: 0,
+
+            toggle: function () {
+                const panel = document.getElementById('live-chat-panel');
+                const opening = panel.style.display === 'none';
+                panel.style.display = opening ? 'block' : 'none';
+                if (opening) {
+                    Chat.unread = 0;
+                    Chat.updateBadge();
+                    document.getElementById('live-chat-input').focus();
+                }
+            },
+
+            useSuggestion: function (text) {
+                document.getElementById('live-chat-input').value = text;
+                Chat.send();
+            },
+
+            send: function () {
+                const input = document.getElementById('live-chat-input');
+                const text = input.value.trim().replace(/\s+/g, ' ').slice(0, 240);
+                if (!text) return;
+                input.value = '';
+                if (Net.isHost) {
+                    const player = Net.roomPlayers.find(item => item.id === Net.myId);
+                    const message = { id: `${Net.myId}-${Date.now()}`, senderId: Net.myId, name: player?.name || Account.user?.username || 'Host', text };
+                    Chat.receive(message);
+                    Net.broadcast({ type: 'CHAT', message });
+                    return;
+                }
+                if (Net.conn?.open) {
+                    Net.conn.send({ type: 'CHAT', id: Net.myId, text });
+                    return;
+                }
+                alert('Bạn chưa kết nối vào phòng.');
+            },
+
+            receive: function (message) {
+                if (!message?.id || !message.text || Chat.messages.some(item => item.id === message.id)) return;
+                Chat.messages.push(message);
+                if (Chat.messages.length > 80) Chat.messages.shift();
+                Chat.render();
+                const panel = document.getElementById('live-chat-panel');
+                if (message.senderId !== Net.myId && panel.style.display === 'none') {
+                    Chat.unread++;
+                    Chat.updateBadge();
+                }
+            },
+
+            render: function () {
+                const container = document.getElementById('live-chat-messages');
+                container.replaceChildren();
+                Chat.messages.forEach(message => {
+                    const item = document.createElement('div');
+                    item.className = `live-chat-message ${message.senderId === Net.myId ? 'own' : ''}`;
+                    const name = document.createElement('strong');
+                    name.textContent = message.name;
+                    const text = document.createElement('span');
+                    text.textContent = message.text;
+                    item.append(name, text);
+                    container.appendChild(item);
+                });
+                container.scrollTop = container.scrollHeight;
+            },
+
+            updateBadge: function () {
+                const badge = document.getElementById('live-chat-badge');
+                const button = document.getElementById('live-chat-button');
+                badge.style.display = Chat.unread ? 'block' : 'none';
+                badge.innerText = Chat.unread > 99 ? '99+' : Chat.unread;
+                button.classList.toggle('has-unread', Chat.unread > 0);
+            },
+
+            reset: function () {
+                Chat.messages = [];
+                Chat.unread = 0;
+                Chat.updateBadge();
+                document.getElementById('live-chat-panel').style.display = 'none';
+                Chat.render();
+            }
+        };
