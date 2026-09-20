@@ -132,6 +132,11 @@
         <div id="table-area">
             <div id="table-status">TIẾN LÊN MIỀN NAM</div>
             <div id="played-cards" class="played-group"></div>
+            <div id="round-result" class="round-result" style="display:none;">
+                <strong id="round-result-title"></strong>
+                <div id="round-result-payouts"></div>
+                <div id="next-game-countdown"></div>
+            </div>
         </div>
 
         <!-- User -->
@@ -189,17 +194,7 @@
         <button onclick="UI.closeOverlay()" id="overlay-btn" class="primary" style="display:none;">Vào Game</button>
     </div>
 
-    <div id="game-over-overlay" class="game-over-overlay" style="display:none;">
-        <div class="game-over-card">
-            <div class="game-over-crown">👑</div>
-            <h2 id="game-over-title">Kết thúc ván</h2>
-            <p id="game-over-winner"></p>
-            <p id="game-over-reason"></p>
-            <div id="game-over-payouts" class="game-over-payouts"></div>
-            <p id="game-over-note" class="game-over-note">Toàn bộ bài đã được lật để mọi người cùng xem.</p>
-            <button onclick="Lobby.leaveRoom()" class="game-over-exit">Về sảnh</button>
-        </div>
-    </div>
+    <div id="game-over-overlay" style="display:none;"></div>
 
     
 

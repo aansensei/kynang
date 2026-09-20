@@ -130,7 +130,7 @@
 
                 setTimeout(() => {
                     msg.innerHTML = `<b style="color:#ffeb3b; font-size:28px;">${GameState.players[startIdx].name}</b><br><span style="font-size:18px">${reason}</span>`;
-                    btn.style.display = 'block';
+                    setTimeout(() => UI.closeOverlay(), 900);
                 }, 800);
             },
 
@@ -161,20 +161,16 @@
             },
 
             showGameOver: function (showdown) {
-                const overlay = document.getElementById('game-over-overlay');
                 const winner = GameState.players.find(player => player.netId === showdown.winnerId);
-                document.getElementById('game-over-title').innerText = showdown.reason.includes('Tới Trắng') ? 'Tới Trắng' : 'Kết thúc ván';
-                document.getElementById('game-over-winner').innerText = `${winner?.name || showdown.winnerName} thắng ván này!`;
-                document.getElementById('game-over-reason').innerText = showdown.reason;
-                document.getElementById('game-over-payouts').innerHTML = '';
-                document.getElementById('game-over-note').innerText = GameState.matchId
-                    ? 'Đang chốt Xu cho cả bàn.'
-                    : 'Toàn bộ bài đã được lật. Ván mới tự bắt đầu sau 5 giây.';
-                overlay.style.display = 'flex';
+                const result = document.getElementById('round-result');
+                document.getElementById('round-result-title').innerText = `${winner?.name || showdown.winnerName} thắng ván này!`;
+                document.getElementById('round-result-payouts').innerHTML = GameState.matchId ? 'Đang chốt Xu cho cả bàn.' : 'Luyện tập miễn phí.';
+                result.style.display = 'block';
+                UI.updateNextGameCountdown();
             },
 
             showPayouts: function (payouts) {
-                const container = document.getElementById('game-over-payouts');
+                const container = document.getElementById('round-result-payouts');
                 if (!container || !Array.isArray(payouts)) return;
                 container.innerHTML = payouts.map(payout => {
                     const roomPlayer = Net.roomPlayers.find(player => player.userId === payout.userId);
@@ -183,8 +179,30 @@
                     const details = Array.isArray(payout.details) && payout.details.length
                         ? `<small>${payout.details.join(' · ')}</small>`
                         : '';
-                    return `<div class="game-over-payout ${amount >= 0 ? 'plus' : 'minus'}"><span>${roomPlayer?.name || 'Người chơi'}${details}</span><strong>${sign}${amount.toLocaleString('vi-VN')} Xu</strong></div>`;
+                    return `<div class="round-result-payout ${amount >= 0 ? 'plus' : 'minus'}"><span>${roomPlayer?.name || 'Người chơi'}${details}</span><strong>${sign}${amount.toLocaleString('vi-VN')} Xu</strong></div>`;
                 }).join('');
-                document.getElementById('game-over-note').innerText = 'Xu đã được chốt. Ván mới tự bắt đầu sau 5 giây.';
+                document.getElementById('round-result').style.display = 'block';
+                UI.updateNextGameCountdown();
+            },
+
+            updateNextGameCountdown: function () {
+                clearInterval(GameState.nextGameCountdownTimer);
+                const countdown = document.getElementById('next-game-countdown');
+                if (!GameState.nextGameAt) {
+                    countdown.innerText = GameState.matchId ? 'Đang chốt Xu...' : '';
+                    return;
+                }
+                const update = () => {
+                    const seconds = Math.max(0, Math.ceil((GameState.nextGameAt - Date.now()) / 1000));
+                    countdown.innerText = `Ván mới bắt đầu sau ${seconds}s`;
+                    if (seconds === 0) clearInterval(GameState.nextGameCountdownTimer);
+                };
+                update();
+                GameState.nextGameCountdownTimer = setInterval(update, 200);
+            },
+
+            hideRoundResult: function () {
+                clearInterval(GameState.nextGameCountdownTimer);
+                document.getElementById('round-result').style.display = 'none';
             }
         };

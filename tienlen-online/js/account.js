@@ -313,7 +313,7 @@ const WalletGame = {
             return;
         }
         if (!Net.isHost) return;
-        setTimeout(async () => {
+        Game.scheduleNextGame(async () => {
             try {
                 const match = await WalletGame.createForRoom();
                 Net.broadcast({ type: 'MATCH_STARTED', matchId: match.id, stake: match.stake });
@@ -322,6 +322,6 @@ const WalletGame = {
                 alert(error.message);
                 location.reload();
             }
-        }, 5000);
+        });
     }
 };

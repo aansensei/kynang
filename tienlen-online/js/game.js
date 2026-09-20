@@ -5,6 +5,14 @@ const Game = {
         Game.initGame();
     },
 
+    scheduleNextGame: function (start) {
+        clearTimeout(GameState.nextGameTimer);
+        GameState.nextGameAt = Date.now() + 5000;
+        UI.updateNextGameCountdown();
+        Net.broadcastState();
+        GameState.nextGameTimer = setTimeout(start, 5000);
+    },
+
     resetAll: function () {
         GameState.isFirstGameEver = true;
         GameState.lastWinnerIndex = -1;
@@ -88,7 +96,8 @@ const Game = {
         GameState.showdown = null;
         clearTimeout(GameState.nextGameTimer);
         GameState.nextGameTimer = null;
-        document.getElementById('game-over-overlay').style.display = 'none';
+        GameState.nextGameAt = null;
+        UI.hideRoundResult();
 
         // Send state to clients before dealing
         Net.broadcastState();
@@ -232,7 +241,7 @@ const Game = {
         if (p) {
             document.getElementById(`player-${p.id}`).classList.add('active-turn');
             const panel = document.getElementById('control-panel');
-            if (p.id === 'user' && !p.skipped) {
+            if (GameState.isGameActive && p.id === 'user' && !p.skipped) {
                 panel.style.display = 'flex';
                 document.getElementById('btn-pass').disabled = false;
             } else {
@@ -501,12 +510,12 @@ const Game = {
 
         UI.renderHands();
         UI.showGameOver(GameState.showdown);
-        Net.broadcastState();
 
         if (GameState.matchId && Net.isHost) {
+            Net.broadcastState();
             WalletGame.proposeFromGame(winner).catch(error => alert(error.message));
         } else if (Net.isHost) {
-            GameState.nextGameTimer = setTimeout(() => Game.startNextGame(), 5000);
+            Game.scheduleNextGame(() => Game.startNextGame());
         }
         return true;
     }

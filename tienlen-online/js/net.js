@@ -283,7 +283,8 @@
                     matchId: GameState.matchId,
                     matchStake: GameState.matchStake,
                     chopEvents: GameState.chopEvents,
-                    showdown: GameState.showdown
+                    showdown: GameState.showdown,
+                    nextGameAt: GameState.nextGameAt
                 };
             },
 
@@ -348,6 +349,7 @@
                 GameState.matchStake = state.matchStake || 0;
                 GameState.chopEvents = state.chopEvents || [];
                 GameState.showdown = state.showdown || null;
+                GameState.nextGameAt = state.nextGameAt || null;
 
                 // Sync UI
                 document.getElementById('player-user').style.display = 'flex';
@@ -360,6 +362,7 @@
                 Lobby.updateInGamePlayers();
                 if (shouldShowEffect && GameState.lastMoveEffect) UI.showSpecialEffect(GameState.lastMoveEffect);
                 if (GameState.showdown) UI.showGameOver(GameState.showdown);
+                else UI.hideRoundResult();
                 Game.updateTurnUI();
             }
         };

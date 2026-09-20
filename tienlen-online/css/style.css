@@ -428,6 +428,27 @@
             margin-left: 0;
         }
 
+        .round-result {
+            position: absolute;
+            inset: 12% 8%;
+            z-index: 20;
+            padding: 16px;
+            border: 2px solid #ffeb3b;
+            border-radius: 14px;
+            background: rgba(5, 35, 16, 0.94);
+            box-shadow: 0 12px 36px rgba(0, 0, 0, 0.5);
+            text-align: center;
+            pointer-events: none;
+        }
+
+        #round-result-title { display: block; color: #ffeb3b; font-size: clamp(18px, 3vw, 28px); }
+        #round-result-payouts { margin-top: 10px; }
+        .round-result-payout { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.16); }
+        .round-result-payout.plus { color: #8dff9b; }
+        .round-result-payout.minus { color: #ffaaa4; }
+        .round-result-payout small { display: block; color: #d8d8d8; font-size: 0.78em; font-weight: 400; }
+        #next-game-countdown { margin-top: 12px; color: white; font-weight: 800; font-size: clamp(16px, 2.5vw, 22px); }
+
         @keyframes flyIn {
             from {
                 transform: scale(1.2);

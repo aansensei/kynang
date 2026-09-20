@@ -52,7 +52,9 @@ const GameState = {
     chopEvents: [],
     lastMoveWasChop: false,
     showdown: null,
-    nextGameTimer: null
+    nextGameTimer: null,
+    nextGameAt: null,
+    nextGameCountdownTimer: null
 };
 
 class Card {
