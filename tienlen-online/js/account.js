@@ -265,7 +265,8 @@ const WalletGame = {
         const finalCard = GameState.lastPlayedCards[0];
         const dut3 = !GameState.isFirstGameEver && GameState.lastPlayedCards.length === 1 && finalCard?.value === 0;
         const instantWin = GameState.showdown?.reason.includes('Tới Trắng') === true;
-        await WalletGame.settlePendingChops();
+        const settledChop = await WalletGame.settlePendingChops();
+        if (settledChop) await new Promise(resolve => setTimeout(resolve, 1500));
         WalletGame.settlementStartedAt = Date.now();
         const result = await Account.request(`/matches/${WalletGame.matchId}/propose`, { method: 'POST', body: JSON.stringify({ ranks, dut3, instantWin }) });
         UI.showPayouts(result.payouts);
