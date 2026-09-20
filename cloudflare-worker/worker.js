@@ -332,43 +332,44 @@ async function getMatchForUser(request, env, matchId) {
     return { user: authenticated.user, match };
 }
 
-function calculateMatchPayouts(match, ranks, dut3) {
+function calculateMatchPayouts(match, ranks, dut3, instantWin) {
     const payouts = new Map();
     const details = new Map();
-    const rates = { heo_den: 0.5, heo_do: 1, tuquy: 10, '3thong': 20, '4thong': 30 };
-    const labels = { heo_den: 'Thúi heo đen', heo_do: 'Thúi heo đỏ', tuquy: 'Thúi tứ quý', '3thong': 'Thúi 3 đôi thông', '4thong': 'Thúi 4 đôi thông' };
+    const rates = { heo_den: 10, heo_do: 20, tuquy: 40, '3thong': 20, '4thong': 60, '3bich': 26 };
+    const labels = { heo_den: 'Thúi heo đen', heo_do: 'Thúi heo đỏ', tuquy: 'Thúi tứ quý', '3thong': 'Thúi 3 đôi thông', '4thong': 'Thúi 4 đôi thông', '3bich': 'Thúi 3 Bích' };
     ranks.forEach(row => {
         payouts.set(row.userId, 0);
         details.set(row.userId, []);
     });
     const winner = ranks.find(row => row.rank === 1);
-    ranks.forEach(row => {
-        if (row.rank !== 1 && row.remainingCards > 0) {
-            const penalty = row.remainingCards * match.stake;
-            payouts.set(row.userId, payouts.get(row.userId) - penalty);
-            payouts.set(winner.userId, payouts.get(winner.userId) + penalty);
-            details.get(row.userId).push(`Còn ${row.remainingCards} lá: -${penalty.toLocaleString('vi-VN')} Xu`);
-            details.get(winner.userId).push(`Ăn ${row.remainingCards} lá: +${penalty.toLocaleString('vi-VN')} Xu`);
+    ranks.filter(row => row.rank !== 1).forEach(row => {
+        if (instantWin) {
+            const loss = match.stake * 26;
+            payouts.set(row.userId, -loss);
+            payouts.set(winner.userId, payouts.get(winner.userId) + loss);
+            details.get(row.userId).push(`Đền tới trắng: -${loss.toLocaleString('vi-VN')} Xu`);
+            details.get(winner.userId).push(`Ăn tới trắng: +${loss.toLocaleString('vi-VN')} Xu`);
+            return;
         }
-    });
-    ranks.forEach(row => {
+        let loss = row.remainingCards * match.stake;
+        details.get(row.userId).push(`Còn ${row.remainingCards} lá: -${loss.toLocaleString('vi-VN')} Xu`);
         row.penalties.forEach(type => {
             const penalty = rates[type] * match.stake;
-            payouts.set(row.userId, payouts.get(row.userId) - penalty);
-            payouts.set(winner.userId, payouts.get(winner.userId) + penalty);
+            loss += penalty;
             details.get(row.userId).push(`${labels[type]}: -${penalty.toLocaleString('vi-VN')} Xu`);
-            details.get(winner.userId).push(`Ăn ${labels[type].toLowerCase()}: +${penalty.toLocaleString('vi-VN')} Xu`);
         });
+        if (row.isCong) {
+            loss *= 2;
+            details.get(row.userId).push('Cóng: x2 tổng tiền đền');
+        }
+        if (dut3) {
+            loss *= 2;
+            details.get(row.userId).push('Đút 3 Bích: x2 tổng tiền đền');
+        }
+        payouts.set(row.userId, -loss);
+        payouts.set(winner.userId, payouts.get(winner.userId) + loss);
+        details.get(winner.userId).push(`Ăn ${dut3 ? 'Đút 3 Bích' : 'bài'}: +${loss.toLocaleString('vi-VN')} Xu`);
     });
-    if (dut3) {
-        ranks.filter(row => row.rank !== 1).forEach(row => {
-            const penalty = match.stake * 2;
-            payouts.set(row.userId, payouts.get(row.userId) - penalty);
-            payouts.set(winner.userId, payouts.get(winner.userId) + penalty);
-            details.get(row.userId).push(`Đút 3 Bích: -${penalty.toLocaleString('vi-VN')} Xu`);
-            details.get(winner.userId).push(`Ăn Đút 3 Bích: +${penalty.toLocaleString('vi-VN')} Xu`);
-        });
-    }
     return ranks.map(row => ({ userId: row.userId, amount: payouts.get(row.userId), rank: row.rank, remainingCards: row.remainingCards, penalties: row.penalties, details: details.get(row.userId) }));
 }
 
@@ -377,25 +378,27 @@ async function handleProposeMatch(request, env, matchId) {
     if (context.error) return context.error;
     if (context.match.host_user_id !== context.user.id || context.match.status !== 'active') return json(request, { error: 'Không thể chốt ván này.' }, 409);
     const body = await readJson(request);
-    const validPenalties = new Set(['heo_den', 'heo_do', 'tuquy', '3thong', '4thong']);
+    const validPenalties = new Set(['heo_den', 'heo_do', 'tuquy', '3thong', '4thong', '3bich']);
     const ranks = Array.isArray(body?.ranks) ? body.ranks.map(row => ({
         userId: typeof row?.userId === 'string' ? row.userId : '',
         rank: Number(row?.rank),
         remainingCards: Number(row?.remainingCards),
-        penalties: Array.isArray(row?.penalties) ? row.penalties : []
+        penalties: Array.isArray(row?.penalties) ? row.penalties : [],
+        isCong: row?.isCong === true
     })) : [];
     const players = await env.GAME_DB.prepare('SELECT user_id AS userId FROM game_match_players WHERE match_id = ?').bind(matchId).all();
     const playerIds = new Set(players.results.map(player => player.userId));
     const validRanks = ranks.length === context.match.player_count && new Set(ranks.map(row => row.userId)).size === ranks.length && ranks.every(row => playerIds.has(row.userId) && Number.isInteger(row.rank) && row.rank >= 1 && row.rank <= ranks.length && Number.isInteger(row.remainingCards) && row.remainingCards >= 0 && row.remainingCards <= 13 && row.penalties.length <= 13 && row.penalties.every(penalty => validPenalties.has(penalty))) && new Set(ranks.map(row => row.rank)).size === ranks.length;
     if (!validRanks) return json(request, { error: 'Xếp hạng không hợp lệ.' }, 400);
-    const payouts = calculateMatchPayouts(context.match, ranks, body?.dut3 === true);
-    const proposal = JSON.stringify({ payouts, dut3: body?.dut3 === true });
+    const instantWin = body?.instantWin === true;
+    const payouts = calculateMatchPayouts(context.match, ranks, body?.dut3 === true, instantWin);
+    const proposal = JSON.stringify({ payouts, dut3: body?.dut3 === true, instantWin });
     const now = Date.now();
     await env.GAME_DB.batch([
         env.GAME_DB.prepare("UPDATE game_matches SET status = 'proposed', proposal_json = ?, proposed_at = ? WHERE id = ?").bind(proposal, now, matchId),
         env.GAME_DB.prepare('DELETE FROM game_match_confirmations WHERE match_id = ?').bind(matchId)
     ]);
-    return json(request, { payouts, dut3: body?.dut3 === true, stake: context.match.stake });
+    return json(request, { payouts, dut3: body?.dut3 === true, instantWin, stake: context.match.stake });
 }
 
 async function handleSettleChopRound(request, env, matchId) {
@@ -410,7 +413,7 @@ async function handleSettleChopRound(request, env, matchId) {
         targetPenalties: Array.isArray(event?.targetPenalties) ? event.targetPenalties : [],
         chopperPenalty: typeof event?.chopperPenalty === 'string' ? event.chopperPenalty : ''
     })) : [];
-    const chopRates = { heo_den: 0.5, heo_do: 1, tuquy: 10, '3thong': 20, '4thong': 30 };
+    const chopRates = { heo_den: 10, heo_do: 20, tuquy: 40, '3thong': 20, '4thong': 60 };
     if (!roundId || !events.length || events.length > 8 || events.some(event => !/^[a-f0-9-]{36}$/.test(event.chopperId) || !/^[a-f0-9-]{36}$/.test(event.targetId) || event.chopperId === event.targetId || !event.targetPenalties.length || event.targetPenalties.length > 2 || !event.targetPenalties.every(penalty => Object.hasOwn(chopRates, penalty)) || !Object.hasOwn(chopRates, event.chopperPenalty))) {
         return json(request, { error: 'Dữ liệu chặt không hợp lệ.' }, 400);
     }
@@ -420,7 +423,7 @@ async function handleSettleChopRound(request, env, matchId) {
 
     const firstEvent = events[0];
     const lastEvent = events[events.length - 1];
-    const chainPenalties = [...firstEvent.targetPenalties, ...events.map(event => event.chopperPenalty)];
+    const chainPenalties = [...firstEvent.targetPenalties, ...events.slice(0, -1).map(event => event.chopperPenalty)];
     const amount = chainPenalties.reduce((total, penalty) => total + chopRates[penalty] * context.match.stake, 0);
     const deltas = new Map([
         [lastEvent.targetId, -amount],

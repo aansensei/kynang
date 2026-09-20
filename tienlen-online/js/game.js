@@ -154,16 +154,20 @@ const Game = {
             let counts = {};
             p.hand.forEach(c => { counts[c.rankIdx] = (counts[c.rankIdx] || 0) + 1; });
             if (counts[12] === 4) { Game.endGame(p, "Tới Trắng (Tứ Quý Heo)!"); return true; }
+            if (GameState.isFirstGameEver && counts[0] === 4) { Game.endGame(p, "Tới Trắng (Tứ Quý 3)!"); return true; }
             let pairs = 0;
             for (let k in counts) if (counts[k] >= 2) pairs++;
             if (pairs >= 6) { Game.endGame(p, "Tới Trắng (6 Đôi)!"); return true; }
-            let reds = p.hand.filter(c => c.isRed).length;
-            if (reds === 12 || reds === 1 || reds === 13 || reds === 0) { Game.endGame(p, "Tới Trắng (12 Lá Đồng Màu)!"); return true; }
+            if (Array.from({ length: 12 }, (_, index) => counts[index] > 0).every(Boolean)) {
+                Game.endGame(p, "Tới Trắng (Sảnh Rồng)!");
+                return true;
+            }
             let uniqueRanks = [...new Set(p.hand.map(c => c.rankIdx))].sort((a, b) => a - b);
             let consecutivePairs = 0;
             for (let i = 0; i < uniqueRanks.length - 1; i++) {
                 if (uniqueRanks[i + 1] === uniqueRanks[i] + 1 && counts[uniqueRanks[i]] >= 2 && counts[uniqueRanks[i + 1]] >= 2) consecutivePairs++;
                 else consecutivePairs = 0;
+                if (consecutivePairs >= 5) { Game.endGame(p, "Tới Trắng (6 Đôi Thông)!"); return true; }
                 if (consecutivePairs >= 4) { Game.endGame(p, "Tới Trắng (5 Đôi Thông)!"); return true; }
             }
         }
@@ -191,6 +195,7 @@ const Game = {
 
     getHandPenaltyItems: function (hand) {
         const penalties = hand.filter(card => card.rank === '2').map(card => card.isRed ? 'heo_do' : 'heo_den');
+        if (hand.some(card => card.value === 0)) penalties.push('3bich');
         const counts = Array.from({ length: 12 }, () => 0);
         hand.forEach(card => {
             if (card.rankIdx < 12) counts[card.rankIdx]++;

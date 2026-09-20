@@ -54,6 +54,7 @@ const Account = {
         document.getElementById('account-submit').innerText = register ? 'Tạo tài khoản và nhận 500.000 Xu' : 'Đăng nhập';
         document.getElementById('account-mode').value = mode;
         document.getElementById('account-switch').innerText = register ? 'Đã có tài khoản? Đăng nhập' : 'Chưa có tài khoản? Tạo ngay';
+        document.getElementById('account-password-note').style.display = register ? 'block' : 'none';
         Account.showAuthStatus('');
     },
 
@@ -236,11 +237,6 @@ const WalletGame = {
         Lobby.updateInGamePlayers();
     },
 
-    getPenaltyAmount: function (penalty, stake) {
-        const rates = { heo_den: 0.5, heo_do: 1, tuquy: 10, '3thong': 20, '4thong': 30 };
-        return (rates[penalty] || 0) * stake;
-    },
-
     showChopSettlement: function (events, chop) {
         if (!events.length || !chop) return;
         const chopper = GameState.players.find(player => player.netId === events[events.length - 1].chopperId);
@@ -260,16 +256,18 @@ const WalletGame = {
                 userId: roomPlayer?.userId,
                 rank: index + 1,
                 remainingCards: player.hand.length,
-                penalties: Game.getHandPenaltyItems(player.hand)
+                penalties: Game.getHandPenaltyItems(player.hand),
+                isCong: player.hand.length === 13
             };
         });
         const finalCard = GameState.lastPlayedCards[0];
         const dut3 = !GameState.isFirstGameEver && GameState.lastPlayedCards.length === 1 && finalCard?.value === 0;
+        const instantWin = GameState.showdown?.reason.includes('Tới Trắng') === true;
         const settledChop = await WalletGame.settlePendingChops();
         if (settledChop) await new Promise(resolve => setTimeout(resolve, 1500));
-        const result = await Account.request(`/matches/${WalletGame.matchId}/propose`, { method: 'POST', body: JSON.stringify({ ranks, dut3 }) });
+        const result = await Account.request(`/matches/${WalletGame.matchId}/propose`, { method: 'POST', body: JSON.stringify({ ranks, dut3, instantWin }) });
         UI.showPayouts(result.payouts);
-        Net.broadcast({ type: 'SETTLEMENT_PROPOSED', matchId: WalletGame.matchId, payouts: result.payouts, dut3: result.dut3 });
+        Net.broadcast({ type: 'SETTLEMENT_PROPOSED', matchId: WalletGame.matchId, payouts: result.payouts, dut3: result.dut3, instantWin: result.instantWin });
         await WalletGame.confirm(result.payouts, result.dut3);
     },
 
