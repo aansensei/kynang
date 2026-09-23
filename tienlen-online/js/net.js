@@ -295,6 +295,7 @@
                     matchStake: GameState.matchStake,
                     chopEvents: GameState.chopEvents,
                     showdown: GameState.showdown,
+                    roundPayouts: GameState.roundPayouts,
                     nextGameAt: GameState.nextGameAt
                 };
             },
@@ -360,6 +361,7 @@
                 GameState.matchStake = state.matchStake || 0;
                 GameState.chopEvents = state.chopEvents || [];
                 GameState.showdown = state.showdown || null;
+                GameState.roundPayouts = Array.isArray(state.roundPayouts) ? state.roundPayouts : [];
                 GameState.nextGameAt = state.nextGameAt || null;
 
                 // Sync UI

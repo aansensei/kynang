@@ -335,7 +335,7 @@ async function getMatchForUser(request, env, matchId) {
 function calculateMatchPayouts(match, ranks, dut3, instantWin) {
     const payouts = new Map();
     const details = new Map();
-    const rates = { heo_den: 10, heo_do: 20, tuquy: 40, '3thong': 20, '4thong': 60, '3bich': 26 };
+    const rates = { heo_den: 10, heo_do: 20, tuquy: 40, '3thong': 20, '4thong': 60, '3bich': 10 };
     const labels = { heo_den: 'Thúi heo đen', heo_do: 'Thúi heo đỏ', tuquy: 'Thúi tứ quý', '3thong': 'Thúi 3 đôi thông', '4thong': 'Thúi 4 đôi thông', '3bich': 'Thúi 3 Bích' };
     ranks.forEach(row => {
         payouts.set(row.userId, 0);

@@ -164,7 +164,8 @@
                 const winner = GameState.players.find(player => player.netId === showdown.winnerId);
                 const result = document.getElementById('round-result');
                 document.getElementById('round-result-title').innerText = `${winner?.name || showdown.winnerName} thắng ván này!`;
-                document.getElementById('round-result-payouts').innerHTML = GameState.matchId ? 'Đang chốt Xu cho cả bàn.' : 'Luyện tập miễn phí.';
+                if (GameState.roundPayouts.length) UI.showPayouts(GameState.roundPayouts);
+                else document.getElementById('round-result-payouts').innerHTML = GameState.matchId ? 'Đang chốt Xu cho cả bàn.' : 'Luyện tập miễn phí.';
                 result.style.display = 'block';
                 UI.updateNextGameCountdown();
             },
@@ -172,6 +173,7 @@
             showPayouts: function (payouts) {
                 const container = document.getElementById('round-result-payouts');
                 if (!container || !Array.isArray(payouts)) return;
+                GameState.roundPayouts = payouts;
                 container.innerHTML = payouts.map(payout => {
                     const roomPlayer = Net.roomPlayers.find(player => player.userId === payout.userId);
                     const amount = Number(payout.amount) || 0;

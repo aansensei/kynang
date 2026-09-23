@@ -94,6 +94,7 @@ const Game = {
         GameState.lastMoveWasChop = false;
         GameState.preMoveCardValues.clear();
         GameState.showdown = null;
+        GameState.roundPayouts = [];
         clearTimeout(GameState.nextGameTimer);
         GameState.nextGameTimer = null;
         GameState.nextGameAt = null;

@@ -52,6 +52,7 @@ const GameState = {
     chopEvents: [],
     lastMoveWasChop: false,
     showdown: null,
+    roundPayouts: [],
     nextGameTimer: null,
     nextGameAt: null,
     nextGameCountdownTimer: null
