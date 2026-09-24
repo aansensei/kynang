@@ -185,7 +185,9 @@ const WalletGame = {
     settlementStartedAt: 0,
 
     createForRoom: async function () {
-        const playerIds = Net.roomPlayers.filter(player => !player.isBot).map(player => player.userId);
+        const playerIds = Net.roomPlayers
+            .filter(player => !player.isBot && GameState.roundPlayerIds.includes(player.id))
+            .map(player => player.userId);
         const stake = Number(document.getElementById('stake-select').value);
         const roomId = document.getElementById('display-room-id').innerText;
         const data = await Account.request('/matches', { method: 'POST', body: JSON.stringify({ roomId, stake, playerIds }) });
@@ -224,7 +226,7 @@ const WalletGame = {
         pending.forEach(event => { event.settled = true; });
         WalletGame.applyChopBalances(data.balances);
         WalletGame.showChopSettlement(pending, data.chop);
-        Net.broadcast({ type: 'CHOP_SETTLED', balances: data.balances, chop: data.chop, events: pending });
+        Net.broadcastToRoundPlayers({ type: 'CHOP_SETTLED', balances: data.balances, chop: data.chop, events: pending });
         return true;
     },
 
@@ -270,7 +272,7 @@ const WalletGame = {
         WalletGame.settlementStartedAt = Date.now();
         const result = await Account.request(`/matches/${WalletGame.matchId}/propose`, { method: 'POST', body: JSON.stringify({ ranks, dut3, instantWin }) });
         UI.showPayouts(result.payouts);
-        Net.broadcast({ type: 'SETTLEMENT_PROPOSED', matchId: WalletGame.matchId, payouts: result.payouts, dut3: result.dut3, instantWin: result.instantWin });
+        Net.broadcastToRoundPlayers({ type: 'SETTLEMENT_PROPOSED', matchId: WalletGame.matchId, payouts: result.payouts, dut3: result.dut3, instantWin: result.instantWin });
         await WalletGame.confirm(result.payouts, result.dut3);
     },
 
@@ -314,6 +316,13 @@ const WalletGame = {
         setTimeout(() => {
             Game.scheduleNextGame(async () => {
                 try {
+                    const removedCount = Net.removeDisconnectedPlayers();
+                    const promotedCount = Net.promoteWaitingPlayers();
+                    if (removedCount || promotedCount) {
+                        Lobby.updateRoomUI();
+                        Net.broadcast({ type: 'ROOM_UPDATE', players: Net.roomPlayers });
+                    }
+                    GameState.roundPlayerIds = Net.getActiveRoomPlayers().map(player => player.id);
                     const match = await WalletGame.createForRoom();
                     Net.broadcast({ type: 'MATCH_STARTED', matchId: match.id, stake: match.stake });
                     Game.startNextGame();

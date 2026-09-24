@@ -1,7 +1,27 @@
 /* ================= GAME CONTROLLER ================= */
 const Game = {
+    dealHands: function(playerCount) {
+        let deck = [];
+        for (let r = 0; r < 13; r++) for (let s = 0; s < 4; s++) deck.push(new Card(r, s));
+        for (let i = deck.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [deck[i], deck[j]] = [deck[j], deck[i]];
+        }
+        const hands = Array.from({ length: playerCount }, () => []);
+        deck.slice(0, playerCount * 13).forEach((card, index) => hands[index % playerCount].push(card));
+        hands.forEach(hand => hand.sort((left, right) => left.value - right.value));
+        return hands;
+    },
+
     startNextGame: function () {
         GameState.isFirstGameEver = false;
+        const removedCount = Net.removeDisconnectedPlayers();
+        const promotedCount = Net.promoteWaitingPlayers();
+        if (removedCount || promotedCount) {
+            Lobby.updateRoomUI();
+            Net.broadcast({ type: 'ROOM_UPDATE', players: Net.roomPlayers });
+        }
+        GameState.roundPlayerIds = [];
         Game.initGame();
     },
 
@@ -21,26 +41,22 @@ const Game = {
 
     initGame: function () {
         if (!Net.isHost && Net.conn) return; // Only host starts the game
+        GameState.isSpectator = false;
 
         document.getElementById('hand-user').innerHTML = '';
         ['bot1', 'bot2', 'bot3'].forEach(id => document.getElementById(`hand-${id}`).innerHTML = '');
         document.getElementById('played-cards').innerHTML = '';
         document.getElementById('control-panel').style.display = 'none';
 
-        let deck = [];
-        for (let r = 0; r < 13; r++) for (let s = 0; s < 4; s++) deck.push(new Card(r, s));
-        for (let i = deck.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            [deck[i], deck[j]] = [deck[j], deck[i]];
-        }
+        const roundPlayers = Net.getActiveRoomPlayers();
+        if (!roundPlayers.length) return;
+        GameState.roundPlayerIds = roundPlayers.map(player => player.id);
 
-        let hands = [[], [], [], []];
-        deck.forEach((c, i) => hands[i % 4].push(c));
-        hands.forEach(h => h.sort((a, b) => a.value - b.value));
+        const hands = Game.dealHands(roundPlayers.length);
 
         GameState.players = [];
         // Map Host + Clients
-        Net.roomPlayers.forEach((p, i) => {
+        roundPlayers.forEach((p, i) => {
             GameState.players.push({
                 netId: p.id,
                 id: '', 
@@ -245,6 +261,10 @@ const Game = {
 
     updateTurnUI: function() {
         document.querySelectorAll('.player-area').forEach(e => e.classList.remove('active-turn'));
+        if (GameState.isSpectator) {
+            document.getElementById('control-panel').style.display = 'none';
+            return;
+        }
         const p = GameState.players[GameState.currentPlayerIndex];
         
         if (p) {

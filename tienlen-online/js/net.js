@@ -9,6 +9,42 @@
             connectionTimeout: null,
             connectionReject: null,
 
+            isRoundInProgress: function() {
+                return GameState.roundPlayerIds.length > 0;
+            },
+
+            getActiveRoomPlayers: function() {
+                return Net.roomPlayers.filter(player => !player.isSpectator);
+            },
+
+            promoteWaitingPlayers: function() {
+                const waitingPlayers = Net.roomPlayers.filter(player => player.isSpectator);
+                waitingPlayers.forEach(player => { player.isSpectator = false; });
+                return waitingPlayers.length;
+            },
+
+            markDisconnected: function(playerId) {
+                const player = Net.roomPlayers.find(item => item.id === playerId);
+                if (player && Net.isRoundInProgress() && GameState.roundPlayerIds.includes(playerId)) {
+                    player.isDisconnected = true;
+                    return true;
+                }
+                Net.roomPlayers = Net.roomPlayers.filter(player => player.id !== playerId);
+                return false;
+            },
+
+            removeDisconnectedPlayers: function() {
+                const disconnected = Net.roomPlayers.filter(player => player.isDisconnected);
+                Net.roomPlayers = Net.roomPlayers.filter(player => !player.isDisconnected);
+                return disconnected.length;
+            },
+
+            replaceConnection: function(conn) {
+                const previousConnections = Net.connections.filter(item => item.peer === conn.peer && item !== conn);
+                Net.connections.push(conn);
+                previousConnections.forEach(item => item.close());
+            },
+
             getHostPeerId: function(roomId) {
                 return `tlmn-aansensei-${roomId}`;
             },
@@ -33,6 +69,8 @@
                 Net.myId = null;
                 Net.isHost = false;
                 Net.connectionReject = null;
+                GameState.roundPlayerIds = [];
+                GameState.isSpectator = false;
             },
 
             getConnectionError: function(err) {
@@ -45,7 +83,7 @@
                 return 'Kết nối phòng thất bại. Hãy thử lại sau vài giây.';
             },
             
-            initPeer: function(isHost, savedId = null) {
+            initPeer: function(isHost, savedId = null, preferredRoomId = null) {
                 return new Promise(async (resolve, reject) => {
                     let iceServers;
                     try {
@@ -55,7 +93,7 @@
                         return;
                     }
                     // Generate random 5-digit ID for numpad simplicity or use saved ID
-                    let roomId = isHost ? Math.floor(100000 + Math.random() * 900000).toString() : null;
+                    let roomId = isHost ? (preferredRoomId || Math.floor(100000 + Math.random() * 900000).toString()) : null;
                     let id = isHost ? Net.getHostPeerId(roomId) : (savedId || null);
                     Net.peer = new Peer(id, {
                         config: {
@@ -95,8 +133,10 @@
                                 Net.handleHostData(conn, data);
                             });
                             conn.on('close', function() {
-                                Net.connections = Net.connections.filter(c => c.peer !== conn.peer);
-                                Net.roomPlayers = Net.roomPlayers.filter(p => p.id !== conn.peer);
+                                Net.connections = Net.connections.filter(c => c !== conn);
+                                const hasReplacement = Net.connections.some(c => c.peer === conn.peer);
+                                if (hasReplacement) return;
+                                Net.markDisconnected(conn.peer);
                                 Lobby.updateRoomUI();
                                 Net.broadcast({ type: 'ROOM_UPDATE', players: Net.roomPlayers });
                             });
@@ -142,14 +182,57 @@
                 });
             },
 
+            transferHost: function(roomId) {
+                if (!Net.isHost || Net.isRoundInProgress()) return false;
+                const successor = Net.roomPlayers.find(player => !player.isBot && player.id !== Net.myId && Net.connections.some(conn => conn.peer === player.id && conn.open));
+                if (!successor) return false;
+                const players = Net.roomPlayers.filter(player => player.id !== Net.myId).map(player => ({ ...player }));
+                Net.broadcast({ type: 'HOST_TAKEOVER', roomId, successorId: successor.id, players });
+                return true;
+            },
+
+            becomeHost: function(data) {
+                const previousId = Net.myId;
+                Net.destroyPeer();
+                setTimeout(() => {
+                    Net.initPeer(true, null, data.roomId).then(({ peerId }) => {
+                        Net.roomPlayers = data.players.map(player => player.id === previousId
+                            ? { ...player, id: peerId, isHost: true, isSpectator: false }
+                            : player);
+                        localStorage.setItem('tlmn_myId', peerId);
+                        localStorage.setItem('tlmn_room', data.roomId);
+                        document.getElementById('display-room-id').innerText = data.roomId;
+                        document.getElementById('in-game-room-id').innerText = `Phòng: ${data.roomId}`;
+                        document.getElementById('btn-start-game').style.display = 'block';
+                        document.getElementById('btn-add-bot').style.display = 'block';
+                        document.getElementById('wait-msg').style.display = 'none';
+                        Lobby.updateRoomUI();
+                        Net.broadcast({ type: 'ROOM_UPDATE', players: Net.roomPlayers });
+                    }).catch(() => {
+                        alert('Không thể bàn giao chủ phòng. Hãy tạo phòng mới.');
+                        Lobby.leaveRoom();
+                    });
+                }, 450);
+            },
+
+            reconnectAfterHostTransfer: function(data, attempt = 0) {
+                const name = document.getElementById('player-name').value || Account.user?.username || 'Player';
+                Net.joinRoom(data.roomId, name).then(() => {
+                    localStorage.setItem('tlmn_room', data.roomId);
+                }).catch(() => {
+                    if (attempt < 8) setTimeout(() => Net.reconnectAfterHostTransfer(data, attempt + 1), 500);
+                    else Lobby.showJoinError('Không thể nối lại phòng sau khi đổi Host.');
+                });
+            },
+
             handleHostData: function(conn, data) {
                 if (data.type === 'JOIN') {
-                    // Check if reconnecting
-                    let existingPlayer = GameState.isGameActive ? GameState.players.find(p => p.netId === data.id) : null;
+                    const existingPlayer = Net.roomPlayers.find(player => player.id === data.id);
                     if (existingPlayer) {
-                        Net.connections = Net.connections.filter(c => c.peer !== data.id);
-                        Net.connections.push(conn);
-                        conn.send({ type: 'STATE_UPDATE', state: Net.buildStateForClient(data.id) });
+                        existingPlayer.isDisconnected = false;
+                        Net.replaceConnection(conn);
+                        if (Net.isRoundInProgress()) conn.send({ type: 'STATE_UPDATE', state: Net.buildStateForClient(data.id) });
+                        else conn.send({ type: 'ROOM_UPDATE', players: Net.roomPlayers });
                         return;
                     }
                     if (Net.roomPlayers.length >= 4) {
@@ -157,10 +240,12 @@
                         conn.close();
                         return;
                     }
+                    const isSpectator = Net.isRoundInProgress();
                     Net.connections.push(conn);
-                    Net.roomPlayers.push({ id: data.id, name: data.name, userId: data.userId, balance: Number(data.balance) || 0, isHost: false, isBot: false });
+                    Net.roomPlayers.push({ id: data.id, name: data.name, userId: data.userId, balance: Number(data.balance) || 0, isHost: false, isBot: false, isSpectator });
                     Lobby.updateRoomUI();
                     Net.broadcast({ type: 'ROOM_UPDATE', players: Net.roomPlayers });
+                    if (isSpectator) conn.send({ type: 'STATE_UPDATE', state: Net.buildStateForClient(data.id) });
                 }
                 else if (data.type === 'BALANCE_UPDATE') {
                     const player = Net.roomPlayers.find(player => player.id === data.id);
@@ -236,11 +321,27 @@
                 else if (data.type === 'CHAT') {
                     Chat.receive(data.message);
                 }
+                else if (data.type === 'HOST_TAKEOVER') {
+                    Net.roomPlayers = data.players;
+                    Lobby.updateRoomUI();
+                    if (data.successorId === Net.myId) Net.becomeHost(data);
+                    else {
+                        if (Net.conn) Net.conn.close();
+                        setTimeout(() => Net.reconnectAfterHostTransfer(data), 550);
+                    }
+                }
             },
 
             broadcast: function(data) {
                 Net.connections = Net.connections.filter(conn => conn.open);
                 Net.connections.forEach(conn => conn.send(data));
+            },
+
+            broadcastToRoundPlayers: function(data) {
+                Net.connections = Net.connections.filter(conn => conn.open);
+                Net.connections
+                    .filter(conn => GameState.roundPlayerIds.includes(conn.peer))
+                    .forEach(conn => conn.send(data));
             },
 
             publishBalance: function(balance) {
@@ -296,18 +397,20 @@
                     chopEvents: GameState.chopEvents,
                     showdown: GameState.showdown,
                     roundPayouts: GameState.roundPayouts,
-                    nextGameAt: GameState.nextGameAt
+                    nextGameAt: GameState.nextGameAt,
+                    isSpectator: Boolean(Net.roomPlayers.find(player => player.id === clientId)?.isSpectator)
                 };
             },
 
             syncState: function(state) {
                 // Client receives state and overwrites GameState
                 const shouldShowEffect = state.lastMoveEffectId && state.lastMoveEffectId !== GameState.lastMoveEffectId;
+                GameState.isSpectator = Boolean(state.isSpectator);
                 GameState.players = state.players.map(p => {
                     // Reset all ids to empty first to avoid collision
                     p.id = '';
                     
-                    if (p.netId === Net.myId) {
+                    if (p.netId === Net.myId && !GameState.isSpectator) {
                         // This is ME (the client)
                         p.hand = p.hand.map(c => new Card(c.rankIdx, c.suitIdx));
                         p.id = 'user';
@@ -322,7 +425,7 @@
                 // Re-arrange so 'user' is at index 0 for UI layout purposes (Bottom)
                 let myIdx = GameState.players.findIndex(p => p.id === 'user');
                 let len = GameState.players.length;
-                if (myIdx !== -1 && myIdx !== 0) {
+                if (!GameState.isSpectator && myIdx !== -1 && myIdx !== 0) {
                     let rotated = [];
                     for(let i = 0; i < len; i++) {
                         rotated.push(GameState.players[(myIdx + i) % len]);
@@ -402,6 +505,8 @@
                 createButton.innerText = 'Đang tạo phòng...';
                 Net.initPeer(true).then(({ peerId, roomId }) => {
                     Presence.send('room_created', roomId);
+                    localStorage.setItem('tlmn_room', roomId);
+                    localStorage.setItem('tlmn_myId', peerId);
                     document.getElementById('lobby-menu').style.display = 'none';
                     document.getElementById('lobby-room').style.display = 'block';
                     document.getElementById('display-room-id').innerText = roomId;
@@ -472,14 +577,19 @@
                 list.innerHTML = '';
                 Net.roomPlayers.forEach((p, i) => {
                     const wallet = p.isBot ? 'Luyện tập' : `${Number(p.balance || 0).toLocaleString('vi-VN')} Xu`;
-                    list.innerHTML += `<div class="player-item"><span>${i+1}. ${p.name} ${p.isHost ? '(Host)' : ''}</span><strong>${wallet}</strong></div>`;
+                    const role = p.isDisconnected ? '(Đang vào lại)' : (p.isSpectator ? '(Chờ ván sau)' : (p.isHost ? '(Host)' : ''));
+                    list.innerHTML += `<div class="player-item"><span>${i+1}. ${p.name} ${role}</span><strong>${wallet}</strong></div>`;
                 });
                 Lobby.updateInGamePlayers();
             },
             updateInGamePlayers: function() {
                 const label = document.getElementById('in-game-players');
                 if (!label) return;
-                const players = Net.roomPlayers.map(player => player.isBot ? `${player.name} (luyện tập)` : `${player.name}: ${Number(player.balance || 0).toLocaleString('vi-VN')} Xu`);
+                const players = Net.roomPlayers.map(player => {
+                    if (player.isDisconnected) return `${player.name} (đang vào lại)`;
+                    if (player.isSpectator) return `${player.name} (chờ ván sau)`;
+                    return player.isBot ? `${player.name} (luyện tập)` : `${player.name}: ${Number(player.balance || 0).toLocaleString('vi-VN')} Xu`;
+                });
                 label.innerText = players.length ? `Đang chơi: ${players.join(', ')}` : '';
             },
             updateReconnectButton: function() {
@@ -535,6 +645,7 @@
                     while (Net.roomPlayers.length < 4) Lobby.addBot();
                 }
                 if (!Net.isHost) return;
+                GameState.roundPlayerIds = Net.getActiveRoomPlayers().map(player => player.id);
                 const hasBot = Net.roomPlayers.some(player => player.isBot);
                 const startButton = document.getElementById('btn-start-game');
                 try {
@@ -548,6 +659,7 @@
                         WalletGame.clear();
                     }
                 } catch (error) {
+                    GameState.roundPlayerIds = [];
                     startButton.disabled = false;
                     document.getElementById('wait-msg').style.display = 'block';
                     document.getElementById('wait-msg').innerText = error.message;
@@ -566,6 +678,21 @@
                 }
             },
             leaveRoom: function() {
+                const roomId = localStorage.getItem('tlmn_room') || document.getElementById('display-room-id').innerText;
+                if (Net.isHost && Net.roomPlayers.length > 1) {
+                    if (Net.isRoundInProgress()) {
+                        alert('Không thể đổi Host khi ván đang diễn ra. Hãy rời sau khi hết ván để tránh làm hỏng ván và Xu.');
+                        return;
+                    }
+                    if (Net.transferHost(roomId)) {
+                        setTimeout(() => Lobby.finishLeaveRoom(), 300);
+                        return;
+                    }
+                }
+                const preserveReconnect = !Net.isHost && Net.isRoundInProgress();
+                Lobby.finishLeaveRoom(preserveReconnect);
+            },
+            finishLeaveRoom: function(preserveReconnect = false) {
                 clearInterval(GameState.turnTimer);
                 clearTimeout(GameState.nextGameTimer);
                 GameState.nextGameTimer = null;
@@ -577,8 +704,10 @@
                 GameState.showdown = null;
                 GameState.matchId = null;
                 GameState.matchStake = 0;
-                localStorage.removeItem('tlmn_room');
-                localStorage.removeItem('tlmn_myId');
+                if (!preserveReconnect) {
+                    localStorage.removeItem('tlmn_room');
+                    localStorage.removeItem('tlmn_myId');
+                }
                 document.getElementById('game-over-overlay').style.display = 'none';
                 document.getElementById('overlay').style.display = 'none';
                 document.getElementById('lobby-room').style.display = 'none';
@@ -587,7 +716,8 @@
                 document.getElementById('lobby').style.display = 'flex';
                 document.getElementById('in-game-room-id').innerText = 'Phòng: Offline';
                 document.getElementById('in-game-players').innerText = '';
-                document.getElementById('btn-reconnect').style.display = 'none';
+                if (preserveReconnect) Lobby.updateReconnectButton();
+                else document.getElementById('btn-reconnect').style.display = 'none';
             }
         };
 

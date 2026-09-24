@@ -8,7 +8,7 @@
                     const wallet = roomPlayer && !roomPlayer.isBot ? ` · ${Number(roomPlayer.balance || 0).toLocaleString('vi-VN')} Xu` : '';
                     if (nameEl) nameEl.innerText = `${p.name}${wallet}`;
                     
-                    if (p.id === 'user') {
+                    if (p.id === 'user' && !GameState.isSpectator) {
                         const h = document.getElementById('hand-user');
                         h.innerHTML = '';
                         const handValues = new Set(p.hand.map(card => card.value));
@@ -34,7 +34,8 @@
                             h.appendChild(div);
                         });
                     } else {
-                        document.getElementById(`count-${p.id}`).innerText = `${p.hand.length} lá`;
+                        const count = document.getElementById(`count-${p.id}`);
+                        if (count) count.innerText = `${p.hand.length} lá`;
                         const h = document.getElementById(`hand-${p.id}`);
                         h.innerHTML = '';
                         if (GameState.showdown) {
@@ -100,6 +101,11 @@
             updatePreMoveStatus: function () {
                 const status = document.getElementById('premove-status');
                 if (!status) return;
+                if (GameState.isSpectator) {
+                    status.classList.remove('ready');
+                    status.innerText = 'Bạn đang khán giả. Bạn sẽ vào ván sau.';
+                    return;
+                }
                 const count = GameState.preMoveCardValues.size;
                 status.classList.toggle('ready', count > 0);
                 status.innerText = count ? `Đã chọn sẵn ${count} lá. Đến lượt không cần chọn lại.` : 'Bạn có thể chọn sẵn bài trước lượt.';

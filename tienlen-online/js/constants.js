@@ -40,6 +40,8 @@ const BOT_PROFILES = [
 
 const GameState = {
     players: [],
+    roundPlayerIds: [],
+    isSpectator: false,
     currentPlayerIndex: 0,
     lastPlayedCards: [],
     lastPlayerId: null,
