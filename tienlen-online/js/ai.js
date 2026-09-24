@@ -1,5 +1,7 @@
 /* ================= AI MODULE (PERSONALITY) ================= */
         const AI = {
+            searchTimeLimitMs: 320,
+
             getHandStructure: function (hand) {
                 let remaining = [...hand].sort((a, b) => a.value - b.value);
                 let structure = {
@@ -95,6 +97,26 @@
                 return counts.length ? Math.min(...counts) : 13;
             },
 
+            getNextPlayer: function (bot) {
+                const startIndex = GameState.players.findIndex(player => player.id === bot.id);
+                if (startIndex === -1) return null;
+                for (let offset = 1; offset < GameState.players.length; offset++) {
+                    const player = GameState.players[(startIndex + offset) % GameState.players.length];
+                    if (player.hand.length > 0) return player;
+                }
+                return null;
+            },
+
+            hasBomb: function (hand) {
+                return Logic.getAllGroups(hand, 4).length > 0 || Logic.find3DoiThongAll(hand).length > 0 || Logic.find4DoiThongAll(hand).length > 0;
+            },
+
+            countUnknownTwos: function (bot) {
+                const ownTwos = bot.hand.filter(card => card.rank === '2').length;
+                const playedTwos = Array.from(GameState.playedCardsHistory).filter(value => Math.floor(value / 4) === 12).length;
+                return Math.max(0, 4 - ownTwos - playedTwos);
+            },
+
             isBossSingle: function (combo, hand, playedHistory) {
                 if (combo.type !== 'rac') return false;
                 for (let value = combo.highest + 1; value < 52; value++) {
@@ -147,11 +169,19 @@
 
                 const isTwo = moveCombo.rankStr === '2';
                 const isBomb = ['tuquy', '3thong', '4thong'].includes(moveCombo.type);
+                const nextPlayer = bot ? AI.getNextPlayer(bot) : null;
+                const mustBlockNextPlayer = tableCards.length === 0 && nextPlayer?.hand.length === 1;
+
+                if (mustBlockNextPlayer) {
+                    if (moveCombo.length > 1) score += 2200;
+                    else score += moveCombo.highest * 90;
+                    if (isTwo) score += 650;
+                }
 
                 if (isTwo) {
                     if (isEndGame) score += 500;
                     else if (tableCards.length > 0) score += 200;
-                    else score -= 900;
+                    else if (!mustBlockNextPlayer) score -= 900;
                 }
 
                 if (isBomb) {
@@ -165,6 +195,11 @@
                 if (bot && AI.getOpponentThreat(bot) <= 3) {
                     if (isBoss) score += 320;
                     if (tableCards.length === 0 && move.length >= 2) score += 80;
+                }
+
+                if (bot && tableCards.length === 0 && !mustBlockNextPlayer && AI.hasBomb(bot.hand) && AI.countUnknownTwos(bot) > 0) {
+                    if (moveCombo.type === 'rac' && moveCombo.rank >= 7 && moveCombo.rank < 12) score += 240;
+                    if (isTwo) score -= 300;
                 }
 
                 // --- APPLY PERSONALITY & EMOTION ---
@@ -186,9 +221,16 @@
             mctsBotLogic: function (bot, tableCards) {
                 let legalMoves = Logic.getLegalMoves(bot.hand, tableCards);
                 if (legalMoves.length === 0) return null;
+
+                const nextPlayer = AI.getNextPlayer(bot);
+                if (tableCards.length === 0 && nextPlayer?.hand.length === 1) {
+                    const blockingMoves = legalMoves.filter(move => move.length > 1);
+                    if (blockingMoves.length) legalMoves = blockingMoves;
+                    else return legalMoves.sort((left, right) => right[0].value - left[0].value)[0];
+                }
                 if (legalMoves.length === 1 && legalMoves[0] !== null) return legalMoves[0];
 
-                if (tableCards.length === 0 && bot.hand.length > 4) {
+                if (tableCards.length === 0 && bot.hand.length > 4 && nextPlayer?.hand.length !== 1) {
                     const nonTwoMoves = legalMoves.filter(move => !move.some(card => card.rank === '2'));
                     if (nonTwoMoves.length) legalMoves = nonTwoMoves;
                 }
@@ -203,7 +245,7 @@
                 let bestMove = null;
                 let maxScore = -Infinity;
                 const startTime = Date.now();
-                const TIME_LIMIT = 320;
+                const TIME_LIMIT = AI.searchTimeLimitMs;
 
                 legalMoves.sort((a, b) => AI.evaluateMove(b, bot.hand, tableCards, GameState.playedCardsHistory, bot) - AI.evaluateMove(a, bot.hand, tableCards, GameState.playedCardsHistory, bot));
                 const candidates = legalMoves.slice(0, 6);
