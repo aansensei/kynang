@@ -524,7 +524,9 @@
                 }
                 let rName = BOT_NAMES[Math.floor(Math.random() * BOT_NAMES.length)];
                 let rNum = Math.floor(Math.random() * 90 + 10);
-                Net.roomPlayers.push({ id: 'bot_' + Math.random().toString(36).substring(2), name: `${rName}.${rNum} (Máy)`, isHost: false, isBot: true });
+                const botCount = Net.roomPlayers.filter(player => player.isBot).length;
+                const profile = BOT_PROFILES[botCount % BOT_PROFILES.length];
+                Net.roomPlayers.push({ id: 'bot_' + Math.random().toString(36).substring(2), name: `${rName}.${rNum} (Máy)`, isHost: false, isBot: true, emotion: profile.emotion, style: profile.style, botTag: profile.label });
                 Lobby.updateRoomUI();
                 Net.broadcast({ type: 'ROOM_UPDATE', players: Net.roomPlayers });
             },

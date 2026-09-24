@@ -51,11 +51,15 @@
                             h.appendChild(div);
                         }
 
-                        // Render Emotion Icon
+                        const ico = document.getElementById(`emo-${p.id}`);
+                        const tag = document.getElementById(`tag-${p.id}`);
                         if (p.type === 'bot' && p.emotion) {
-                            const ico = document.getElementById(`emo-${p.id}`);
                             ico.innerText = EMOTION_ICONS[p.emotion] || "😐";
                             ico.style.display = 'block';
+                            tag.innerText = p.botTag || p.style || '';
+                        } else {
+                            ico.style.display = 'none';
+                            tag.innerText = '';
                         }
                     }
                 });

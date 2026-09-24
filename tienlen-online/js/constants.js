@@ -30,6 +30,14 @@ const PLAY_STYLES = [
     "NORMAL"
 ];
 
+const BOT_PROFILES = [
+    { emotion: EMOTIONS.ANGRY, style: "AGGRESSIVE", label: "Nóng Máu" },
+    { emotion: EMOTIONS.CALM, style: "DEFENSIVE", label: "Phòng Thủ" },
+    { emotion: EMOTIONS.GREEDY, style: "KILLER", label: "Săn Heo" },
+    { emotion: EMOTIONS.SCARED, style: "SAFE", label: "Cẩn Trọng" },
+    { emotion: EMOTIONS.CONFIDENT, style: "NORMAL", label: "Tự Tin" }
+];
+
 const GameState = {
     players: [],
     currentPlayerIndex: 0,

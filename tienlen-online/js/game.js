@@ -44,10 +44,13 @@ const Game = {
             GameState.players.push({
                 netId: p.id,
                 id: '', 
-            type: p.isBot ? 'bot' : (p.isHost ? 'human' : 'client'),
+                type: p.isBot ? 'bot' : (p.isHost ? 'human' : 'client'),
                 name: p.name, 
                 hand: hands[i], 
-                skipped: false 
+                skipped: false,
+                emotion: p.isBot ? p.emotion || EMOTIONS.CALM : null,
+                style: p.isBot ? p.style || "NORMAL" : null,
+                botTag: p.isBot ? p.botTag || "Tự Tin" : ''
             });
         });
 
@@ -471,6 +474,11 @@ const Game = {
             }
         }
         GameState.lastMoveWasChop = Boolean(previousPlayerId && canChop && (targetIsTwo || targetIsChop));
+        if (GameState.lastMoveWasChop) {
+            const previousPlayer = GameState.players.find(item => item.netId === previousPlayerId);
+            if (previousPlayer?.type === 'bot') previousPlayer.emotion = EMOTIONS.ANGRY;
+            if (player.type === 'bot') player.emotion = EMOTIONS.CONFIDENT;
+        }
         if (GameState.openingMovePending) GameState.openingMovePending = false;
         GameState.lastPlayedCards = cards;
         GameState.lastPlayerId = player.netId;

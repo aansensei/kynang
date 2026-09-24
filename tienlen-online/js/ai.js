@@ -57,7 +57,7 @@
                     // Sợ đánh heo sớm (trừ khi sắp hết bài)
                     if (isTwo && bot.hand.length > 5) score -= 200;
                     // Ưu tiên tẩu tán rác
-                    if (moveCombo.type === 'rac' && moveCombo.rankIdx < 8) score += 100;
+                    if (moveCombo.type === 'rac' && moveCombo.rank < 8) score += 100;
                     // Sợ phá cấu trúc
                     score -= 50;
                 }
@@ -82,10 +82,38 @@
                 }
                 else if (bot.emotion === EMOTIONS.GREEDY) {
                     // Tham lam: Giữ bài to
-                    if (moveCombo.rankIdx > 10 && tableCards.length === 0) score -= 100;
+                    if (moveCombo.rank > 10 && tableCards.length === 0) score -= 100;
                 }
 
                 return score;
+            },
+
+            getOpponentThreat: function (bot) {
+                const counts = GameState.players
+                    .filter(player => player.id !== bot.id && player.hand.length > 0)
+                    .map(player => player.hand.length);
+                return counts.length ? Math.min(...counts) : 13;
+            },
+
+            isBossSingle: function (combo, hand, playedHistory) {
+                if (combo.type !== 'rac') return false;
+                for (let value = combo.highest + 1; value < 52; value++) {
+                    if (!playedHistory.has(value) && !hand.some(card => card.value === value)) return false;
+                }
+                return true;
+            },
+
+            shouldPass: function (bot, move, tableCards) {
+                if (!tableCards.length || !move || move.length === bot.hand.length) return false;
+                const combo = Logic.analyzeCombo(move);
+                const tableCombo = Logic.analyzeCombo(tableCards);
+                const isBomb = ['tuquy', '3thong', '4thong'].includes(combo.type);
+                const isTwo = combo.rankStr === '2';
+                const threat = AI.getOpponentThreat(bot);
+                if (isTwo && bot.hand.length > 5 && bot.style !== 'AGGRESSIVE' && threat > 3) return true;
+                if (isBomb && bot.hand.length > 7 && ['DEFENSIVE', 'SAFE'].includes(bot.style) && (tableCombo?.rankStr === '2' || ['tuquy', '3thong', '4thong'].includes(tableCombo?.type))) return true;
+                if (threat <= 2 && combo.type === 'rac' && combo.rank >= 10 && !AI.isBossSingle(combo, bot.hand, GameState.playedCardsHistory)) return true;
+                return false;
             },
 
             evaluateMove: function (move, hand, tableCards, playedHistory, bot) {
@@ -114,10 +142,7 @@
 
                 score += (15 - moveCombo.highest / 4);
 
-                let isBoss = true;
-                for (let v = moveCombo.highest + 1; v < 52; v++) {
-                    if (!playedHistory.has(v) && !hand.some(c => c.value === v)) { isBoss = false; break; }
-                }
+                const isBoss = AI.isBossSingle(moveCombo, hand, playedHistory);
                 if (isBoss) score += 200;
 
                 const isTwo = moveCombo.rankStr === '2';
@@ -126,7 +151,7 @@
                 if (isTwo) {
                     if (isEndGame) score += 500;
                     else if (tableCards.length > 0) score += 200;
-                    else score -= 200;
+                    else score -= 900;
                 }
 
                 if (isBomb) {
@@ -136,6 +161,11 @@
                 }
 
                 if (handLen < 3) score += 500;
+
+                if (bot && AI.getOpponentThreat(bot) <= 3) {
+                    if (isBoss) score += 320;
+                    if (tableCards.length === 0 && move.length >= 2) score += 80;
+                }
 
                 // --- APPLY PERSONALITY & EMOTION ---
                 if (bot) {
@@ -154,9 +184,14 @@
             },
 
             mctsBotLogic: function (bot, tableCards) {
-                const legalMoves = Logic.getLegalMoves(bot.hand, tableCards);
+                let legalMoves = Logic.getLegalMoves(bot.hand, tableCards);
                 if (legalMoves.length === 0) return null;
                 if (legalMoves.length === 1 && legalMoves[0] !== null) return legalMoves[0];
+
+                if (tableCards.length === 0 && bot.hand.length > 4) {
+                    const nonTwoMoves = legalMoves.filter(move => !move.some(card => card.rank === '2'));
+                    if (nonTwoMoves.length) legalMoves = nonTwoMoves;
+                }
 
                 let totalCardsLeft = 0;
                 GameState.players.forEach(p => totalCardsLeft += p.hand.length);
@@ -165,22 +200,16 @@
                     if (exactMove) return exactMove;
                 }
 
-                if (tableCards.length === 0) {
-                    const struct = AI.getHandStructure(bot.hand);
-                    if (struct.straights.length > 0) {
-                        if (struct.straights[0][0].rankIdx < 10) return struct.straights[0];
-                    }
-                }
-
                 let bestMove = null;
                 let maxScore = -Infinity;
                 const startTime = Date.now();
-                const TIME_LIMIT = 400;
-                let simulations = 0;
+                const TIME_LIMIT = 320;
 
-                // Pass 'bot' context to evaluateMove
                 legalMoves.sort((a, b) => AI.evaluateMove(b, bot.hand, tableCards, GameState.playedCardsHistory, bot) - AI.evaluateMove(a, bot.hand, tableCards, GameState.playedCardsHistory, bot));
-                const candidates = legalMoves.slice(0, 5);
+                const candidates = legalMoves.slice(0, 6);
+                const simulationsPerCandidate = Math.max(55, Math.floor(720 / candidates.length));
+                const openingMovePending = GameState.openingMovePending;
+                GameState.openingMovePending = false;
 
                 for (let move of candidates) {
                     if (!move) continue;
@@ -188,9 +217,8 @@
                     let wins = 0;
                     let simsPerMove = 0;
 
-                    while (simulations < 1000) {
+                    while (simsPerMove < simulationsPerCandidate) {
                         simsPerMove++;
-                        simulations++;
                         let virtualState = AI.createVirtualState(bot, GameState.players, GameState.playedCardsHistory, tableCards, GameState.lastPlayerId, GameState.currentPlayerIndex);
                         AI.applyMoveVirtual(virtualState, move);
 
@@ -232,7 +260,7 @@
                     }
 
                     let winRate = (simsPerMove === 0) ? 0 : (wins / simsPerMove);
-                    let totalScore = (winRate * 5000) + heuristic;
+                    let totalScore = (winRate * 4200) + heuristic;
 
                     if (totalScore > maxScore) {
                         maxScore = totalScore;
@@ -240,7 +268,9 @@
                     }
                     if (Date.now() - startTime > TIME_LIMIT) break;
                 }
-                return bestMove || candidates[0];
+                GameState.openingMovePending = openingMovePending;
+                const chosenMove = bestMove || candidates[0];
+                return AI.shouldPass(bot, chosenMove, tableCards) ? null : chosenMove;
             },
 
             createVirtualState: function (me, realPlayers, history, table, lastPid, currIdx) {
@@ -287,5 +317,3 @@
                 while (state.players[state.turn].hand.length === 0 && loop < state.players.length);
             }
         };
-
-        
