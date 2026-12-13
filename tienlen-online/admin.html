@@ -83,7 +83,7 @@
                 status.innerText = 'Đang kiểm tra...';
                 try {
                     const response = await fetch(`${this.api}/admin/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) });
-                    if (!response.ok) throw new Error('Mật khẩu không đúng.');
+                    if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || 'Không đăng nhập được.');
                     this.token = (await response.json()).token;
                     sessionStorage.setItem('tlmn_admin_token', this.token);
                     this.showDashboard();

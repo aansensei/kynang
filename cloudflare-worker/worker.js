@@ -38,6 +38,8 @@ function cleanText(value, maxLength) {
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 const startingBalance = 500000;
+const adminLoginLimit = 5;
+const adminLoginWindowMs = 15 * 60 * 1000;
 const quizRewards = { easy: 10000, normal: 25000, hard: 50000, expert: 100000 };
 let databaseReady = null;
 
@@ -59,7 +61,8 @@ function ensureDatabase(env) {
         env.GAME_DB.prepare('CREATE TABLE IF NOT EXISTS quiz_claims (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, difficulty TEXT NOT NULL, claim_day TEXT NOT NULL, claimed_at INTEGER NOT NULL, PRIMARY KEY (user_id, difficulty, claim_day))'),
         env.GAME_DB.prepare('CREATE TABLE IF NOT EXISTS game_matches (id TEXT PRIMARY KEY, host_user_id TEXT NOT NULL REFERENCES users(id), room_id TEXT NOT NULL, stake INTEGER NOT NULL CHECK (stake >= 5000), player_count INTEGER NOT NULL CHECK (player_count BETWEEN 2 AND 4), status TEXT NOT NULL, proposal_json TEXT, created_at INTEGER NOT NULL, proposed_at INTEGER, settled_at INTEGER)'),
         env.GAME_DB.prepare('CREATE TABLE IF NOT EXISTS game_match_players (match_id TEXT NOT NULL REFERENCES game_matches(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id), username TEXT NOT NULL, PRIMARY KEY (match_id, user_id))'),
-        env.GAME_DB.prepare('CREATE TABLE IF NOT EXISTS game_match_confirmations (match_id TEXT NOT NULL REFERENCES game_matches(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id), confirmed_at INTEGER NOT NULL, PRIMARY KEY (match_id, user_id))')
+        env.GAME_DB.prepare('CREATE TABLE IF NOT EXISTS game_match_confirmations (match_id TEXT NOT NULL REFERENCES game_matches(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id), confirmed_at INTEGER NOT NULL, PRIMARY KEY (match_id, user_id))'),
+        env.GAME_DB.prepare('CREATE TABLE IF NOT EXISTS admin_login_attempts (ip TEXT PRIMARY KEY, attempts INTEGER NOT NULL, window_start INTEGER NOT NULL)')
     ]).catch(error => {
         databaseReady = null;
         throw error;
@@ -540,7 +543,17 @@ async function handlePresence(request, env) {
 async function handleAdminLogin(request, env) {
     if (!isAllowedRequest(request)) return json(request, { error: 'Origin not allowed' }, 403);
     const body = await readJson(request);
+    // Every attempt is counted before the password check, so parallel requests cannot exceed the limit
+    const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+    const now = Date.now();
+    const { attempts } = await env.GAME_DB.prepare(`INSERT INTO admin_login_attempts (ip, attempts, window_start) VALUES (?1, 1, ?2)
+        ON CONFLICT(ip) DO UPDATE SET
+            attempts = CASE WHEN window_start <= ?3 THEN 1 ELSE attempts + 1 END,
+            window_start = CASE WHEN window_start <= ?3 THEN ?2 ELSE window_start END
+        RETURNING attempts`).bind(ip, now, now - adminLoginWindowMs).first();
+    if (attempts > adminLoginLimit) return json(request, { error: 'Sai quá nhiều lần. Thử lại sau 15 phút.' }, 429);
     if (!env.ADMIN_PASSWORD || !body || body.password !== env.ADMIN_PASSWORD) return json(request, { error: 'Mật khẩu không đúng.' }, 401);
+    await env.GAME_DB.prepare('DELETE FROM admin_login_attempts WHERE ip = ?').bind(ip).run();
     return json(request, { token: await createAdminToken(env.ADMIN_PASSWORD) });
 }
 

@@ -101,3 +101,9 @@ CREATE TABLE IF NOT EXISTS game_match_confirmations (
     confirmed_at INTEGER NOT NULL,
     PRIMARY KEY (match_id, user_id)
 );
+
+CREATE TABLE IF NOT EXISTS admin_login_attempts (
+    ip TEXT PRIMARY KEY,
+    attempts INTEGER NOT NULL,
+    window_start INTEGER NOT NULL
+);
